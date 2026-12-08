@@ -30,6 +30,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+from .bitstream import remove_emulation_prevention
+from .hevc_rps import HevcSpsState, parse_sps
 from .tiles import TileFrame
 from .nalu import IDR_RANGE
 from .quality_gate import FrameQualityGate
@@ -114,11 +116,11 @@ class VTHevcDecoder:
         self.last_clean_donl: list = [None] * num_tiles
         # Per-tile NAL-unit-type histogram (diagnostic; read by the snapshot).
         self.nalu_counts_per_tile: list = [{} for _ in range(num_tiles)]
-        # session.py reads `_decoder._gate._states[ti].bad_streak` (stall
-        # watchdog) and `_decoder._rps_tracker` (ISS_DPB_TRACE only — libav
-        # log path, never fires for VT). Provide a real gate, a None tracker.
         self._gate = FrameQualityGate(num_tiles)
         self._rps_tracker = None
+        # The RTP receiver uses the SPS to order tile pictures before native
+        # decode. VideoToolbox still owns decoded-picture reference tracking.
+        self.ordering_sps: Optional[HevcSpsState] = None
         # Display name surfaced as the "decoder" field in the control-socket
         # snapshot + the TUI header line. Distinct from the libav hwaccel name
         # ("videotoolbox") so an operator can see which path is live: this
@@ -165,6 +167,14 @@ class VTHevcDecoder:
                     slot.frame = None
                     slot.last_evaluated_count = slot.good_count
             self._build_session_locked()
+            try:
+                parsed = parse_sps(remove_emulation_prevention(sps[2:]))
+                if not 4 <= parsed.log2_max_pic_order_cnt_lsb <= 16:
+                    raise ValueError("invalid HEVC picture order count width")
+                self.ordering_sps = parsed
+            except (ValueError, IndexError) as exc:
+                self.ordering_sps = None
+                log.debug("HEVC SPS unavailable for RTP picture ordering: %s", exc)
 
     def _build_session_locked(self) -> None:
         if self._params is None:

@@ -126,6 +126,10 @@ def test_native_vt_plane_outlives_frame_and_decoder():
     d = vtdecode.VTHevcDecoder(1)
     try:
         d.set_params(params[32], params[33], {0: params[34]})
+        s = Session.__new__(Session)
+        s._decoder = d
+        assert s._hevc_sps() is d.ordering_sps
+        assert 4 <= d.ordering_sps.log2_max_pic_order_cnt_lsb <= 16
         d.start()
         d.feed_nalu(params[20], 0, 123)
         d._queue.join()

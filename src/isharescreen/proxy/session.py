@@ -2537,10 +2537,11 @@ class Session:
         if self._video_codec != "avc":
             now = time.monotonic()
             deadlines = self._group_repair_deadline
-            for older in list(self._pending_groups):
-                if older == key:
-                    break
-                if older[0] == ssrc and not any(p[1] for p in self._pending_groups[older]):
+            # Packet arrival order can differ from picture order. Only a
+            # newer picture's marker can expose an older picture's lost tail.
+            for older, other_group in self._pending_groups.items():
+                if (older[0] == ssrc and self._hevc_ts_delta(older[1], ts) < 0
+                        and not any(p[1] for p in other_group)):
                     deadlines.setdefault(older, now + _HEVC_RTP_REPAIR_WAIT_S)
             if not self._group_complete(key, grp):
                 deadlines.setdefault(key, now + _HEVC_RTP_REPAIR_WAIT_S)
@@ -2617,7 +2618,8 @@ class Session:
 
     def _hevc_sps(self):
         """SPS of the live HEVC stream, or None before one is known."""
-        return getattr(getattr(self._decoder, "_rps_tracker", None), "sps", None)
+        return (getattr(self._decoder, "ordering_sps", None)
+                or getattr(getattr(self._decoder, "_rps_tracker", None), "sps", None))
 
     def _hevc_group_poc(self, key: tuple[int, int]) -> Optional[tuple[int, bool]]:
         """(POC LSB, is_irap) of a complete buffered HEVC AU; None if the SPS
@@ -2631,7 +2633,7 @@ class Session:
         if sps is not None and grp:
             payloads = [p for _seq, _m, p in self._sorted_group_packets(grp)]
             try:
-                for nalu in reassemble_group(payloads):
+                for nalu in reassemble_group(payloads, has_donl=len(self._ssrc_to_tile) > 1):
                     if len(nalu) < 3 or (nalu[0] >> 1) & 0x3F >= 32:
                         continue
                     nal_type = (nalu[0] >> 1) & 0x3F
