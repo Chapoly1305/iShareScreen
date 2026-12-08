@@ -193,7 +193,11 @@ _HEVC_RTP_REPAIR_WAIT_S = 0.03
 # HEVC: a marker-less AU whose packets stop arriving has lost its tail. Tiles
 # share one decode order, so it would block every tile until
 # _PENDING_GROUP_TTL_S; give up after this much silence instead.
-_HEVC_TAIL_QUIET_S = 2 * _HEVC_RTP_REPAIR_WAIT_S
+# The host pauses mid-AU: a LAN session (zero wire loss) showed 77–95 ms
+# silences inside an AU whose tail then arrived intact. At the old 60 ms every
+# such pause dropped a good frame and cost a full FIR/IDR recovery (a visible
+# stall), far more than the extra wait on a genuinely lost tail.
+_HEVC_TAIL_QUIET_S = 0.15
 
 # Longest forward sequence gap that is NACKed and counted as loss; larger
 # jumps are a stream discontinuity.
@@ -705,6 +709,10 @@ class Session:
         self._pending_groups: dict[tuple[int, int], list[_PktTuple]] = {}
         self._group_arrival: dict[tuple[int, int], float] = {}
         self._recently_flushed: dict[tuple[int, int], float] = {}
+        # Diagnostics for AUs dropped as incomplete: key → [drop time, last rx
+        # before the drop, late packets seen]. Lets the log show whether the
+        # "missing" tail arrived after all, and how late.
+        self._dropped_groups: dict[tuple[int, int], list] = {}
         self._group_repair_deadline: dict[tuple[int, int], float] = {}
         # Marker sequence of the last consumed AU per SSRC. This catches a
         # packet missing at the *start* of the next AU, which an internal-only
@@ -2510,6 +2518,9 @@ class Session:
         """
         key = (ssrc, ts)
         if key in self._recently_flushed:
+            dropped = getattr(self, "_dropped_groups", {}).get(key)
+            if dropped is not None:
+                self._note_late_packet(key, dropped, seq, marker)
             return
         grp = self._pending_groups.get(key)
         if grp is None:
@@ -2980,6 +2991,9 @@ class Session:
         started = self._group_arrival.pop(key, now)
         self._group_repair_deadline.pop(key, None)
         self._recently_flushed[key] = now
+        if grp is not None and hasattr(self, "_dropped_groups"):
+            self._dropped_groups[key] = [
+                now, getattr(grp, "last_rx", started), 0]
         if grp is None:
             return None
         ssrc, _ts = key
@@ -3002,11 +3016,16 @@ class Session:
         if ti is not None and self._decoder is not None:
             trigger = (
                 f"RTP access unit incomplete after repair window ({reason}; "
-                f"packets={len(grp)} age={(now - started) * 1000:.1f}ms)"
+                f"packets={len(grp)} age={(now - started) * 1000:.1f}ms "
+                f"queued={self._video_backlog()})"
             )
             log.warning("%s — dropping frame and requesting fresh intra", trigger)
             self._arm_tile_recovery(ti, trigger)
         return ssrc
+
+    def _video_backlog(self) -> int:
+        q = getattr(self, "_video_q", None)
+        return q.qsize() if q is not None else 0
 
     def _evict_stale_groups(self) -> None:
         """Expire unrepaired/no-marker groups and late-arrival dedup state."""
@@ -3050,6 +3069,27 @@ class Session:
                 if now - t > _FLUSHED_DEDUP_TTL_S
             ]:
                 self._recently_flushed.pop(k, None)
+                getattr(self, "_dropped_groups", {}).pop(k, None)
+
+    def _note_late_packet(self, key, dropped: list, seq: int, marker: bool) -> None:
+        """Log the tail of an AU that already timed out arriving late.
+
+        Logs the first late packet and the marker, so each drop yields at most
+        two lines: how long after the drop the tail showed up, and the gap since
+        that AU's last packet before the drop (for the first late packet,
+        the silence that triggered the timeout).
+        """
+        now = time.monotonic()
+        drop_t, last_rx, count = dropped
+        dropped[2] = count + 1
+        if count == 0 or marker:
+            tile = self._ssrc_to_tile.get(key[0])
+            log.info(
+                "late packet for dropped AU: tile=%s ts=%d seq=%d marker=%s "
+                "+%.1fms after drop, %.1fms since last packet before drop "
+                "(late packets so far %d, queued=%d)",
+                tile, key[1], seq, marker, (now - drop_t) * 1000,
+                (now - last_rx) * 1000, count + 1, self._video_backlog())
 
     # ── sequence tracking + dynamic SSRC adoption ────────────────────
 
