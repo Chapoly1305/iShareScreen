@@ -117,6 +117,49 @@ def _even(n: int) -> int:
     return n - (n & 1)
 
 
+class _ResizeTracker:
+    """Decides when a window resize should re-advertise the host canvas.
+
+    `requested` is the window size behind the last request (initially the
+    window size the session opened at). Only an actual request advances it;
+    a host reply never does. A resize made while an earlier request is still
+    in flight is therefore still requested once the interval allows, instead
+    of being mistaken for already-served and leaving the old canvas
+    stretched (blurry) in the new window. A stable window never re-fires,
+    even when the host answers with a smaller canvas than the window.
+    """
+
+    def __init__(self, win_w: int, win_h: int) -> None:
+        self.requested = (win_w, win_h)
+        self._pending: Optional[tuple[int, int]] = None
+        self._pending_since = 0.0
+        self._last_request_t = float("-inf")
+
+    def poll(self, win_w: int, win_h: int, now: float) -> Optional[tuple[int, int]]:
+        """Return the even window size to request now, or None."""
+        if win_w <= 0 or win_h <= 0:
+            return None
+        tw, th = _even(win_w), _even(win_h)
+        rw, rh = self.requested
+        if (abs(tw - rw) >= _RESIZE_MIN_DELTA_PX
+                or abs(th - rh) >= _RESIZE_MIN_DELTA_PX):
+            if self._pending != (tw, th):
+                self._pending = (tw, th)
+                self._pending_since = now
+        else:
+            self._pending = None
+        if (self._pending is None
+                or now - self._pending_since < _RESIZE_DEBOUNCE_S
+                or now - self._last_request_t < _RESIZE_MIN_INTERVAL_S):
+            return None
+        # Track the WINDOW size acted on, not the (possibly clamped) request,
+        # so an oversized but stable window doesn't re-fire every interval.
+        self.requested = self._pending
+        self._pending = None
+        self._last_request_t = now
+        return self.requested
+
+
 def _auto_advertise_dims() -> tuple[int, int]:
     """Initial virtual-display size when no fixed --advertise was given:
     ~85% of the primary monitor's work area (its usable region, minus
@@ -1239,14 +1282,11 @@ def _run_viewer(
     # resumes sharp. No reconnect, no re-auth. The canvas change is
     # visible to the render loop via `canvas_dims` which checks
     # `_runtime_canvas_w/h` updated by the 0x451 handler.
-    cur_adv_w, cur_adv_h = glfw.get_window_size(glfw_window)
-    pending_size: Optional[tuple[int, int]] = None
-    pending_since = 0.0
-    last_resize_t = 0.0
+    resize_tracker = _ResizeTracker(*glfw.get_window_size(glfw_window))
 
     def _apply_new_canvas() -> None:
         nonlocal canvas_w, canvas_h, num_tiles, slot_h, slot_h_resolved
-        nonlocal first_seen, renderer, cur_adv_w, cur_adv_h
+        nonlocal first_seen, renderer
         canvas_w, canvas_h = session.canvas_dims
         scaled_w, scaled_h = session.scaled_dims
         num_tiles = session.num_tiles
@@ -1284,34 +1324,20 @@ def _run_viewer(
         # here would instead shrink a fullscreen window down to the remote's
         # reply — the opposite of the native behaviour we're matching.
         #
-        # Re-sync the resize guard to the ACTUAL window size (not the
-        # server's reply). The window hasn't moved, so a reply smaller than
-        # the window must NOT read as a fresh resize — otherwise _poll_resize
-        # would re-fire every interval forever.
+        # Do NOT touch the resize tracker here: this reply may answer an
+        # older request, and the user may have resized again since. Syncing
+        # the tracker to the current window would drop that newer size and
+        # leave this canvas stretched (blurry) in the window — issue #21.
         ww, wh = glfw.get_window_size(glfw_window)
-        cur_adv_w, cur_adv_h = _even(ww), _even(wh)
         log.info("dynamic resize: canvas=%dx%d scaled=%dx%d window=%dx%d "
                  "tiles=%d hw=%s",
-                 canvas_w, canvas_h, scaled_w, scaled_h, cur_adv_w, cur_adv_h,
+                 canvas_w, canvas_h, scaled_w, scaled_h, ww, wh,
                  num_tiles, session.hw_accel)
 
     def _poll_resize() -> None:
-        nonlocal pending_size, pending_since, last_resize_t, cur_adv_w, cur_adv_h
-        now = time.monotonic()
-        win_w, win_h = glfw.get_window_size(glfw_window)
-        if win_w <= 0 or win_h <= 0:
-            return
-        tw, th = _even(win_w), _even(win_h)
-        if (abs(tw - cur_adv_w) >= _RESIZE_MIN_DELTA_PX
-                or abs(th - cur_adv_h) >= _RESIZE_MIN_DELTA_PX):
-            if pending_size != (tw, th):
-                pending_size = (tw, th)
-                pending_since = now
-        else:
-            pending_size = None
-        if (pending_size is not None
-                and now - pending_since >= _RESIZE_DEBOUNCE_S
-                and now - last_resize_t >= _RESIZE_MIN_INTERVAL_S):
+        target = resize_tracker.poll(
+            *glfw.get_window_size(glfw_window), time.monotonic())
+        if target is not None:
             # Resolve the window's logical size + the HiDPI mode into the
             # request resolution AND the backing scale, preserving the window
             # aspect and clamping so backing never exceeds the host's
@@ -1319,18 +1345,8 @@ def _run_viewer(
             # viewport: when the host satisfies it the remote fills the window
             # 1:1; the renderer letterboxes only a genuine shortfall.
             nw, nh, scale = _resolve_hidpi_request(
-                config.hidpi, pending_size[0], pending_size[1],
+                config.hidpi, target[0], target[1],
                 _display_scale(glfw_window))
-            # Advance the guard to the WINDOW size we acted on (tw,th),
-            # NOT the clamped request (nw,nh). If the window is larger
-            # than the cap, the request is clamped but the window stays
-            # big; comparing future polls against the clamped value would
-            # leave abs(window - cur_adv) above threshold forever and
-            # re-fire a resize every interval. Tracking the window size
-            # means a stable (if oversized) window never re-fires.
-            cur_adv_w, cur_adv_h = tw, th
-            pending_size = None
-            last_resize_t = now
             log.info("resize → requesting %dx%d @%gx (hidpi=%s)",
                      nw, nh, scale, config.hidpi)
             try:
