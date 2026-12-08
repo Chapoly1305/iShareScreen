@@ -472,6 +472,7 @@ _DASH = """<!doctype html><html><head><title>iShareScreen — Diagnostics</title
  .tile .t { color:#9aa0a6; font-size:11px; } .bar { height:5px; border-radius:3px; background:#2b2d31; margin-top:6px; overflow:hidden; }
  .bar > i { display:block; height:100%; background:#4ec97a; } .bar.loss > i { background:#e06c75; }
  .logwrap { flex:1; display:flex; flex-direction:column; min-height:120px; padding:8px 16px 14px; }
+ .logbtns { display:flex; gap:6px; }
  .loghdr { display:flex; align-items:center; justify-content:space-between; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:#9aa0a6; margin:6px 0; }
  #log { flex:1; margin:0; padding:10px 12px; overflow:auto; white-space:pre-wrap; word-break:break-word; background:#0f1012; border:1px solid #2c2e33; border-radius:10px; font:12px ui-monospace,SFMono-Regular,Menlo,monospace; }
  .lvl-ERROR{color:#ff7b72;} .lvl-WARN{color:#e0b341;} .lvl-DEBUG{color:#7f848e;}
@@ -530,7 +531,7 @@ _DASH = """<!doctype html><html><head><title>iShareScreen — Diagnostics</title
      <span>Decode lat</span><b id="q_lat">—</b></div></div>
  </div>
  <div class="tiles"><div class="tilegrid" id="tiles"></div></div>
- <div class="logwrap"><div class="loghdr"><div>Log <span class="meta">— drag to select &amp; copy</span></div><button class="btn" onclick="act('clear_logs')">Clear</button></div><pre id="log"></pre></div>
+ <div class="logwrap"><div class="loghdr"><div>Log <span class="meta">— drag to select &amp; copy</span></div><div class="logbtns"><button class="btn" id="copylog" onclick="copyLog()">Copy</button><button class="btn" onclick="act('clear_logs')">Clear</button></div></div><pre id="log"></pre></div>
  <div id="modal"><div class="modalbox">
    <h2>Another user is at the console</h2>
    <p><span id="modaluser">Someone is signed in at this Mac.</span> Share their existing session, or sign in as your own user on a separate display (alt-session)?</p>
@@ -538,6 +539,13 @@ _DASH = """<!doctype html><html><head><title>iShareScreen — Diagnostics</title
  </div></div>
 <script>
  const $ = id => document.getElementById(id);
+ function copyLog(){
+   const text = $('log').textContent, b = $('copylog');
+   const done = ok => { b.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => { b.textContent = 'Copy'; }, 1200); };
+   const legacy = () => { const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+     document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); done(ok); };
+   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done(true), legacy); else legacy();
+ }
  function act(a){ fetch('/action',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+a}); }
  function choose(c){ fetch('/action',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action=session_choice&choice='+c}); document.getElementById('modal').classList.remove('show'); }
  const set = (id,v) => { const e=$(id); if(e) e.textContent = (v==null||v==='')?'—':v; };
