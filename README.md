@@ -21,7 +21,7 @@ available.
    `brew install python`, or `uv python install 3.13`).
 2. Install iShareScreen:
    ```sh
-   pip install git+https://github.com/renegadelink/iShareScreen.git
+   pip install git+https://github.com/Chapoly1305/iShareScreen.git
    ```
 
 #### Windows
@@ -30,7 +30,7 @@ available.
    (the installer includes pip; check "Add python.exe to PATH" during install).
 2. Open PowerShell or cmd and run:
    ```sh
-   pip install git+https://github.com/renegadelink/iShareScreen.git
+   pip install git+https://github.com/Chapoly1305/iShareScreen.git
    ```
 
 3. Audio uses the included PyAV plain AAC-ELD decoder automatically, without
@@ -77,7 +77,7 @@ available.
 3. Install iShareScreen (in a venv recommended):
    ```sh
    python3 -m venv ~/.venvs/iss
-   ~/.venvs/iss/bin/pip install git+https://github.com/renegadelink/iShareScreen.git
+   ~/.venvs/iss/bin/pip install git+https://github.com/Chapoly1305/iShareScreen.git
    ~/.venvs/iss/bin/iss     # or symlink to ~/.local/bin
    ```
 

@@ -71,8 +71,8 @@ iss = "isharescreen.tui.entry:main"
 isharescreen = "isharescreen.tui.entry:main"
 
 [project.urls]
-Homepage = "https://github.com/renegadelink/iShareScreen"
-Issues = "https://github.com/renegadelink/iShareScreen/issues"
+Homepage = "https://github.com/Chapoly1305/iShareScreen"
+Issues = "https://github.com/Chapoly1305/iShareScreen/issues"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
