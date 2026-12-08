@@ -77,7 +77,7 @@ _CATALOG = (
     RuntimeOption("ISS_CTRL_AS_CMD", "ctrl-as-cmd", "map Control to macOS Command", B),
     RuntimeOption("ISS_GRAB_KEYBOARD", "grab-keyboard", "grab keyboard shortcuts in desktop viewer (default on)", B),
     RuntimeOption("ISS_SCALE_FILTER", "scale-filter", "desktop upscaling filter (default sharp)", choices=("sharp", "linear")),
-    RuntimeOption("ISS_SHARPEN", "sharpen", "desktop sharpening strength, 0..1 (default 0)", number(0, 1)),
+    RuntimeOption("ISS_SHARPEN", "sharpen", "desktop sharpening strength, 0..1 (default: 0.3 while the stream is magnified 1.5x or more, else 0)", number(0, 1)),
     RuntimeOption("ISS_WT_VIDEO_SINGLE_STREAM", "wt-video-single-stream", "experimental single WebTransport video stream", B),
     RuntimeOption("ISS_WT_SINGLE_STREAM_HIGH_WATER", "wt-single-stream-high-water", "WebTransport video buffering high-water mark in bytes", number(1, 0xFFFFFFFF, integer=True)),
     RuntimeOption("ISS_WT_LOCAL_DECODE", "wt-local-decode", "also decode browser video locally", B),

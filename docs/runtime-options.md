@@ -39,7 +39,7 @@ Boolean parameters accept both `--name` and `--no-name`.
 | `--ctrl-as-cmd` / `--no-ctrl-as-cmd` | `ISS_CTRL_AS_CMD` | map Control to macOS Command |
 | `--grab-keyboard` / `--no-grab-keyboard` | `ISS_GRAB_KEYBOARD` | grab keyboard shortcuts in desktop viewer (default on) |
 | `--scale-filter VALUE` | `ISS_SCALE_FILTER` | desktop upscaling filter (default sharp) |
-| `--sharpen VALUE` | `ISS_SHARPEN` | desktop sharpening strength, 0..1 (default 0) |
+| `--sharpen VALUE` | `ISS_SHARPEN` | desktop sharpening strength, 0..1 (default: 0.3 while the stream is magnified 1.5x or more, else 0) |
 
 ## Developer diagnostics and experiments
 

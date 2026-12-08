@@ -37,18 +37,33 @@ _CURSOR_DEBUG = os.environ.get("ISS_CURSOR_DEBUG") == "1"
 _SHARP_UPSCALE = os.environ.get("ISS_SCALE_FILTER", "sharp").lower() != "linear"
 
 
-def _sharpen_amount() -> float:
-    """ISS_SHARPEN: edge sharpening strength, 0 (off, default)
-    to 1 (strongest). ~0.3–0.6 tightens 1x host text shown on a Retina
-    window; higher values also make compression noise more visible."""
+def _sharpen_amount() -> "float | None":
+    """ISS_SHARPEN: edge sharpening strength, 0 (off) to 1 (strongest).
+    ~0.3–0.6 tightens 1x host text shown on a Retina window; higher values
+    also make compression noise more visible. None when unset (or invalid):
+    the renderer then picks `_auto_sharpen` from the live magnification."""
     raw = os.environ.get("ISS_SHARPEN", "").strip()
     if not raw:
-        return 0.0
+        return None
     try:
         return min(1.0, max(0.0, float(raw)))
     except ValueError:
         log.warning("ignoring ISS_SHARPEN=%r (expected a number 0..1)", raw)
-        return 0.0
+        return None
+
+
+# Default sharpening when ISS_SHARPEN is unset: on only while the stream is
+# magnified (e.g. a 1x / 100% host on a Retina window, 2 screen px per host
+# px), where macOS's greyscale anti-aliasing ramps get doubled in width and
+# text reads soft. 1:1 and downscaled views are left untouched.
+_AUTO_SHARPEN = 0.3
+_AUTO_SHARPEN_MIN_MAGNIFY = 1.5
+
+
+def _auto_sharpen(magnify_x: float, magnify_y: float) -> float:
+    if min(magnify_x, magnify_y) >= _AUTO_SHARPEN_MIN_MAGNIFY:
+        return _AUTO_SHARPEN
+    return 0.0
 
 
 log = logging.getLogger(__name__)
@@ -855,6 +870,17 @@ class Renderer:
             return luma, luma
         return luma, (1.0, 1.0)
 
+    def _effective_sharpen(
+        self, target_w: int, target_h: int, cw: int, ch: int,
+    ) -> float:
+        """Explicit ISS_SHARPEN (including 0) wins; otherwise auto from the
+        current magnification, so it follows window resizes and canvas swaps."""
+        if self._sharpen is not None:
+            return self._sharpen
+        if cw <= 0 or ch <= 0:
+            return 0.0
+        return _auto_sharpen(target_w / cw, target_h / ch)
+
     def draw(
         self, target_view: wgpu.GPUTextureView,
         target_w: int, target_h: int,
@@ -894,7 +920,8 @@ class Renderer:
         self._device.queue.write_buffer(
             self._uniform_buf, 0,
             np.array([ux, uy, ox, oy, ux * crx, uy * cry, ox * crx, oy * cry,
-                      *ls, *cs, self._sharpen, 0.0, 0.0, 0.0],
+                      *ls, *cs, self._effective_sharpen(target_w, target_h, cw, ch),
+                      0.0, 0.0, 0.0],
                      dtype=np.float32).tobytes(),
         )
         # Fill the whole window (the pre-rework baseline behavior). The window
