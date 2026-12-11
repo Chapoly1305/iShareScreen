@@ -226,26 +226,24 @@ class EnhancementWorker:
             self._cv.notify_all()
 
     def content_changed(self):
-        """Invalidate old pixels immediately, without unloading the model.
+        """Note newer content without discarding the displayed enhancement.
 
-        This is separate from the model/geometry generation: new decoded text
-        must be visible while inference runs, including an incomplete canvas.
+        The last enhanced frame stays on screen until a newer one is ready
+        (bounded by one inference, reported as age_ms). Only a model or
+        geometry change (generation) invalidates enhanced output; clearing on
+        every content change alternated enhanced and native pictures whenever
+        content changed faster than inference.
         """
         with self._cv:
             self._revision += 1
             if self._pending is not None:
                 self._stats["dropped"] += 1
-            self._pending = self._result = None
-            self._stats.update(displayed="off", display_upload_ms=None)
+            self._pending = None
 
     def poll(self):
         with self._cv:
             result, self._result = self._result, None
-            if (
-                result is None
-                or result.generation != self._generation
-                or result.revision != self._revision
-            ):
+            if result is None or result.generation != self._generation:
                 return None
             return result
 
@@ -256,7 +254,6 @@ class EnhancementWorker:
                 not self._closed
                 and generation == self._generation
                 and key == self._selected
-                and (revision is None or revision == self._revision)
                 and self._stats["state"] != "error"
             ):
                 self._stats["displayed"] = key
@@ -354,10 +351,7 @@ class EnhancementWorker:
                 with self._cv:
                     if self._closed:
                         return
-                    if (
-                        generation != self._generation
-                        or item.revision != self._revision
-                    ):
+                    if generation != self._generation:
                         continue  # Selection/geometry changed during cold loading.
                 started = time.monotonic()
                 frame = item.frame
@@ -366,10 +360,7 @@ class EnhancementWorker:
                 with self._cv:
                     if self._closed:
                         return
-                    if (
-                        generation != self._generation
-                        or item.revision != self._revision
-                    ):
+                    if generation != self._generation:
                         continue  # Canvas assembly also runs outside the control lock.
                 out, timing = model(rgb)
                 timing["assembly_ms"] = assembly_ms
@@ -382,9 +373,10 @@ class EnhancementWorker:
                     if (
                         not self._closed
                         and generation == self._generation
-                        and item.revision == self._revision
                         and self._stats["state"] != "error"
                     ):
+                        # Content may have moved on during inference; a
+                        # one-inference-old enhancement beats reverting to native.
                         self._result = EnhancedFrame(
                             generation, key, out, timing, item.revision
                         )
@@ -445,9 +437,10 @@ class EnhancementDisplay:
         self._dirty = False
 
     def update_tile(self, index, tile, slot_height):
+        # Keep presenting the last enhanced frame; step() submits the new
+        # canvas and swaps in its result when ready.
         if self.canvas.update(index, tile, slot_height):
             self.worker.content_changed()
-            self.renderer.clear_enhancement()
             self._dirty = True
 
     def step(self):
@@ -472,10 +465,7 @@ class EnhancementDisplay:
             return selection_changed or error_changed
         generation, key, rgb, timing, revision = result
         current = self.worker.snapshot()
-        if (
-            current["generation"] != generation
-            or current["content_revision"] != revision
-        ):
+        if current["generation"] != generation:
             self.renderer.clear_enhancement()
             return True
         started = time.perf_counter()

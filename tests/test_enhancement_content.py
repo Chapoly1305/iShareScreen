@@ -1,4 +1,4 @@
-"""A late refinement must never hide newly decoded text."""
+"""Enhanced output stays stable while content changes faster than inference."""
 
 import threading
 import time
@@ -55,7 +55,9 @@ def available(monkeypatch):
     )
 
 
-def test_new_text_bypasses_immediately_and_rejects_older_inference(available):
+def test_new_content_keeps_last_enhancement_until_newer_one_is_ready(available):
+    """Content changing faster than inference must not alternate enhanced and
+    native pictures: the last enhanced frame stays until a newer one lands."""
     entered = {v: threading.Event() for v in (100, 150, 200)}
     release = {v: threading.Event() for v in entered}
     release[100].set()
@@ -79,24 +81,24 @@ def test_new_text_bypasses_immediately_and_rejects_older_inference(available):
         assert renderer.rgb[0, 0, 0] == 100
 
         display.update_tile(0, tile(150), 8)
-        assert renderer.rgb is None, "New decoded text must be exposed before inference"
-        assert worker.snapshot()["displayed"] == "off"
+        assert renderer.rgb[0, 0, 0] == 100, "Last enhancement stays while inference runs"
+        assert worker.snapshot()["displayed"] == "bicubic"
         display.step()
         assert entered[150].wait(2)
         display.update_tile(0, tile(200), 8)
         display.step()
         release[150].set()
-        assert entered[200].wait(2)
-        assert worker.snapshot()["discarded_stale"] == 1
-        display.step()
-        assert renderer.rgb is None
-        assert len(renderer.uploads) == 1
-
-        release[200].set()
+        # The one-inference-old result is shown rather than discarded.
         wait_until(lambda: worker.snapshot()["processed"] == 2)
         display.step()
+        assert renderer.rgb[0, 0, 0] == 150
+        assert entered[200].wait(2)
+
+        release[200].set()
+        wait_until(lambda: worker.snapshot()["processed"] == 3)
+        display.step()
         assert renderer.rgb[0, 0, 0] == 200
-        assert len(renderer.uploads) == 2
+        assert worker.snapshot()["discarded_stale"] == 0
     finally:
         for event in release.values():
             event.set()
@@ -130,7 +132,7 @@ def test_identical_republished_tiles_keep_static_refinement(available):
 
 
 @pytest.mark.parametrize("boundary", ["after_poll", "during_upload"])
-def test_content_change_at_presentation_boundary_rejects_old_pixels(
+def test_content_change_at_presentation_boundary_keeps_enhancement(
     available, monkeypatch, boundary
 ):
     class Model:
@@ -164,8 +166,9 @@ def test_content_change_at_presentation_boundary_rejects_old_pixels(
 
             monkeypatch.setattr(renderer, "upload_enhanced", upload)
         display.step()
-        assert renderer.rgb is None
-        assert worker.snapshot()["displayed"] == "off"
+        # The newer canvas is queued; the finished enhancement is still shown.
+        assert renderer.rgb is not None and renderer.rgb[0, 0, 0] == 100
+        assert worker.snapshot()["displayed"] == "bicubic"
     finally:
         worker.close()
 

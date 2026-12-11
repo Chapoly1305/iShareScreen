@@ -285,6 +285,11 @@ after installing its official assets. Restart the viewer to discover new bundles
 - The native renderer uploads RGB reconstructions while keeping cursor composition
   separate. Switching models, resizing or returning to Original invalidates stale
   results. A model/upload failure restores the original rendering path.
+- Content changes do not clear the enhanced picture: the last enhanced frame
+  stays until a newer one is ready, so the display never alternates between
+  enhanced and native pixels when content changes faster than inference. The
+  cost is that enhanced content lags the decoded content by up to one
+  inference (`age_ms` in Diagnostics).
 - Offline tools import the same adapter; they do not duplicate model definitions.
 
 Enhancement selection is opt-in and does not change transport negotiation or
