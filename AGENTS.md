@@ -145,9 +145,13 @@ MPS FP16) are hidden off macOS and need no Linux work.
 
 - `source .venv/bin/activate && iss`. The package is an editable install, so
   `iss` runs whatever branch is checked out; no reinstall after switching.
-- Model home defaults to `~/.cache/isharescreen/super_resolution`, which on lab
-  is a symlink to the repo's `.cache/super_resolution` (official weights and
-  vendor sources). `ISS_SR_HOME` overrides it.
+- On lab the model files (official weights, vendor sources, fine-tuned
+  bundles; ~1 GB) live in **`/home/chen/isharescreen-models/super_resolution`**,
+  outside the repo and outside any cache. Two symlinks point there:
+  `~/.cache/isharescreen/super_resolution` (the viewer's default model home)
+  and the repo's `.cache/super_resolution` (`ISS_SR_HOME` in
+  `dev-environment.sh` and training scripts). Deleting either symlink loses
+  nothing; recreate it with `ln -s`. Never `rm -r` a symlink with a trailing `/`.
 - **Super-resolution evaluation** in the connect form locks a 1280×720 input
   (×2 → 2560×1440), matching the offline 720p protocol's input size; the live
   bitrate is still the host encoder's, not the offline 600 Kbps libx265 encode.
@@ -185,6 +189,11 @@ SHA256 per model). Verified copies on lab, matched by SHA256 on 2026-12-11:
 - Re-verify with `sha256sum` before use; find others by hashing, not by name.
 - `legacy-720p-600k-420-v1/weights/*-cv-fold-*.pt` are older cross-validation
   weights, not the published results.
-- These are **not yet installed** as live viewer bundles (`<model home>/fine-tuned/`).
-  `benchmarks.super_resolution.export_live` needs an epoch-run directory plus
-  audit and supports only EDSR/IMDN/SAFMN.
+- Installed on lab on 2026-12-11 as live bundles in
+  `/home/chen/isharescreen-models/super_resolution/fine-tuned/<model>-codescan-epoch-<N>/` (shown as
+  "<Model> - Fine-tuned ×2 (CodeSCAN, epoch N)"). Reinstall or install elsewhere:
+  `python -m benchmarks.super_resolution.export_live --published
+  results/evidence/test/PLAN.json --checkpoints <dir above>`.
+- Through the viewer loader, EDSR/IMDN/SAFMN/QuickSRNet/EfRLFN reproduce the
+  published `output_pixel_sha256` bit-exactly. PlainUSR and RT4KSR (pretrained
+  too) differ by ≤1e-5 dB PSNR: deterministic GPU float differences, not weights.

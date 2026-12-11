@@ -21,6 +21,9 @@ from . import gpu_interpolation
 log = logging.getLogger(__name__)
 MODELS = ("edsr", "imdn", "safmn")
 SCHEMA = "isharescreen_live_weights_v1"
+# Weights from the published CodeSCAN test (results/evidence/test/PLAN.json).
+PUBLISHED_SCHEMA = "isharescreen_published_weights_v1"
+PUBLISHED_MODELS = ("edsr", "imdn", "safmn", "quicksrnet", "plainusr", "rt4ksr", "efrlfn")
 MPS_FP16_ID = "quicksrnet-mps-fp16"
 MPS_FP16_LABEL = "QuickSRNet-Small - Pretrained ×2 (PyTorch MPS FP16, 540p)"
 
@@ -32,6 +35,17 @@ def bundle_name(model: str, fold: int, epoch: int, role: str) -> str:
     return f"{model}-fold-{fold}-epoch-{epoch}-{role}"
 
 
+def published_name(model: str, epoch: int) -> str:
+    if model not in PUBLISHED_MODELS or type(epoch) is not int or epoch < 0:
+        raise ValueError("Invalid published model identity")
+    return f"{model}-codescan-epoch-{epoch}"
+
+
+def _official_id(model: str) -> str:
+    """Dropdown ID of the official pretrained model a bundle fine-tunes."""
+    return "quicksrnet-torch" if model == "quicksrnet" else model
+
+
 def read_bundle(folder: Path) -> dict:
     """Read metadata only; weights are verified again in the inference worker."""
     if folder.is_symlink():
@@ -40,6 +54,13 @@ def read_bundle(folder: Path) -> dict:
         if not (folder / name).is_file() or (folder / name).is_symlink():
             raise ValueError(f"Missing or unsafe live model file: {name}")
     spec = json.loads((folder / "manifest.json").read_text())
+    if spec.get("schema") == PUBLISHED_SCHEMA:
+        if folder.name != published_name(spec["model"], spec["epoch"]):
+            raise ValueError("Published model manifest identity differs from its directory")
+        for field in ("weights_sha256", "official_checkpoint_sha256", "source_checkpoint_sha256", "plan_sha256"):
+            if not isinstance(spec[field], str) or not re.fullmatch(r"[0-9a-f]{64}", spec[field]):
+                raise ValueError(f"Invalid published model hash: {field}")
+        return spec
     if spec["schema"] != SCHEMA or folder.name != bundle_name(
             spec["model"], spec["fold"], spec["epoch"], spec["role"]):
         raise ValueError("Live model manifest identity differs from its directory")
@@ -50,6 +71,9 @@ def read_bundle(folder: Path) -> dict:
 
 
 def _label(spec: dict) -> str:
+    if spec["schema"] == PUBLISHED_SCHEMA:
+        name = candidates.specification(spec["model"])["label"] if spec["model"] not in MODELS else spec["model"].upper()
+        return f"{name} - Fine-tuned ×2 (CodeSCAN, epoch {spec['epoch']})"
     role = "current" if spec["role"] == "current" else "selected best"
     return (f"{spec['model'].upper()} - Fine-tuned ×2 "
             f"(epoch {spec['epoch']}, fold {spec['fold']}, {role})")
@@ -100,8 +124,9 @@ def _availability(home: Path | None = None) -> list[dict]:
         item = dict(id=f"ft-{folder.name}", label=folder.name, available=False, reason="")
         try:
             spec = read_bundle(folder)
-            item.update(label=_label(spec), available=base[spec["model"]]["available"],
-                        reason=base[spec["model"]]["reason"])
+            official = base[_official_id(spec["model"])]
+            item.update(label=_label(spec), available=official["available"],
+                        reason=official["reason"])
         except (OSError, ValueError, KeyError, TypeError) as error:
             item["reason"] = f"Invalid fine-tuned bundle: {error}"
         choices.append(item)
@@ -165,13 +190,23 @@ def _load(key: str, device: str, home: Path | None, precision: str):
     if (not isinstance(state, dict) or not state
             or not all(isinstance(v, torch.Tensor) and torch.isfinite(v).all().item() for v in state.values())):
         raise ValueError("Fine-tuned weights must be a finite state dictionary")
-    adapter = models.Upscaler(spec["model"], device=device, home=home, precision=precision)
+    if spec["model"] in MODELS:
+        adapter = models.Upscaler(spec["model"], device=device, home=home, precision=precision)
+    else:
+        adapter = candidates.TorchUpscaler(spec["model"], device=device, home=home, precision=precision)
     if adapter.provenance["checkpoint_sha256"] != spec["official_checkpoint_sha256"]:
         raise ValueError("Official initializer differs from the fine-tuned model")
+    # Same construction as the published evaluator: official model, then a
+    # strict state-dict swap (benchmarks/super_resolution/codescan_test.py).
     torch.nn.Module.load_state_dict(adapter.model, state, strict=True)
+    adapter.model.eval().requires_grad_(False)
     adapter.provenance.update(id=key, label=_label(spec), variant="fine-tuned",
                               checkpoint=str(checkpoint), checkpoint_sha256=spec["weights_sha256"],
-                              epoch=spec["epoch"], fold=spec["fold"], role=spec["role"],
-                              protocol_binding=spec["protocol_binding"],
+                              epoch=spec["epoch"],
                               source_checkpoint_sha256=spec["source_checkpoint_sha256"])
+    if spec["schema"] == PUBLISHED_SCHEMA:
+        adapter.provenance.update(plan_sha256=spec["plan_sha256"], protocol="codescan_test_v1")
+    else:
+        adapter.provenance.update(fold=spec["fold"], role=spec["role"],
+                                  protocol_binding=spec["protocol_binding"])
     return adapter

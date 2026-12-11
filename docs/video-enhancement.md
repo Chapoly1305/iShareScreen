@@ -237,7 +237,19 @@ remain negotiated; this is not a lock on bitrate, CRF or source FPS.
 
 ### Install fine-tuned weights
 
-Use a completed epoch campaign and its matching `epoch_report` audit:
+To install the checkpoints of the published CodeSCAN test (all seven models),
+verified against the SHA256, epoch and official initializer frozen in its plan:
+
+```sh
+.venv/bin/python -m benchmarks.super_resolution.export_live \
+  --published results/evidence/test/PLAN.json \
+  --checkpoints /path/to/checkpoints   # holds edsr.pt, imdn.pt, …
+```
+
+They appear as e.g. **EDSR - Fine-tuned ×2 (CodeSCAN, epoch 25)** and load
+exactly as the evaluator did: the official model, then a strict weight swap.
+
+For a fold-CV epoch campaign instead, use a completed epoch campaign and its matching `epoch_report` audit:
 
 ```sh
 .venv/bin/python -m benchmarks.super_resolution.export_live \
