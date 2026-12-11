@@ -13,7 +13,7 @@ def test_evaluation_profile_overrides_submitted_fields_without_mutating_input(mo
     submitted = dict(sr_evaluation="on", frontend="browser", advertise="auto", scale="4.0",
                      decoder="libav-avc420", codec="avc", chroma="444", audio="on", curtain="off", host="mac.test", user="viewer", password="secret")
     normalized = connect._evaluation_values(submitted)
-    assert normalized == dict(submitted, frontend="desktop", advertise="960x540", scale="1.0",
+    assert normalized == dict(submitted, frontend="desktop", advertise="1280x720", scale="1.0",
                               decoder="vt-hevc444", codec="hevc", chroma="auto", audio="off", curtain="on")
     assert submitted["advertise"] == "auto" and submitted["decoder"] == "libav-avc420"
     assert connect._evaluation_values({"advertise": "auto"}) == {"advertise": "auto"}
@@ -68,12 +68,12 @@ def test_launch_pins_actual_child_flags_and_precision_and_reconnect_values(monke
     assert kwargs["env"]["PYTORCH_ENABLE_MPS_FALLBACK"] == "0"
     assert connect._STATE["evaluation"] is True
     assert not connect._LATEST and not connect._HELLO
-    assert connect._LAST["sr_evaluation"] == "on" and connect._LAST["advertise"] == "960x540"
+    assert connect._LAST["sr_evaluation"] == "on" and connect._LAST["advertise"] == "1280x720"
     # Feed the generated arguments through the real CLI configuration builder.
     args = cli._make_parser().parse_args(cmd[3:])
     monkeypatch.setattr(cli, "_password_from_args", lambda args: "secret")
     config = cli._build_session_config(args)
-    assert (config.advertise.width, config.advertise.height, config.advertise.hidpi_scale) == (960, 540, 1.0)
+    assert (config.advertise.width, config.advertise.height, config.advertise.hidpi_scale) == (1280, 720, 1.0)
     assert not config.dynamic_resolution and not config.audio and config.curtain
 
 

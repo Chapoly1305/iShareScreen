@@ -28,7 +28,7 @@
   <p class="hint">Passwords are saved only when Remember password is selected, after a successful connection.</p>
   <p id="credential-status" role="status" style="font-size:13px;color:#9aa0a6"></p>
   <div class="row"><input type="checkbox" name="sr_evaluation" id="sr-evaluation"><label for="sr-evaluation" style="margin:0">Super-resolution evaluation</label></div>
-  <p id="evaluation-settings" hidden class="hint">Locked: Desktop · 960×540 input · 100% scale · HEVC · GPU-only · CPU fallback disabled · dynamic resolution off · audio off · private virtual display (blanks the host screen). Only the display model changes during comparison.</p>
+  <p id="evaluation-settings" hidden class="hint">Locked: Desktop · 1280×720 input · 100% scale · HEVC · GPU-only · CPU fallback disabled · dynamic resolution off · audio off · private virtual display (blanks the host screen). Only the display model changes during comparison.</p>
   <label>Frontend</label>
   <select name="frontend"><option value="browser" __BROWSER_SEL__>Browser — open a video tab</option><option value="desktop" __DESKTOP_SEL__>Desktop — open a native window</option></select>
   <details id="advanced"><summary>Advanced settings</summary>
@@ -65,7 +65,7 @@
    <option value="1680x1050">1680 × 1050 (WSXGA+)</option>
    <option value="1600x900">1600 × 900 (HD+)</option>
    <option value="1366x768">1366 × 768 (WXGA)</option>
-   <option value="1280x720">1280 × 720 (HD)</option>
+   <option value="1280x720">1280 × 720 (720p, ×2 to 1440p)</option>
    <option value="1024x768">1024 × 768 (XGA)</option>
    <option value="960x540">960 × 540 (540p, ×2 to 1080p)</option>
    <option value="800x600">800 × 600 (SVGA)</option>
@@ -134,7 +134,7 @@
    const enabled=document.getElementById('sr-evaluation').checked;
    const decoder=document.querySelector('[name=decoder]');
    const hevc=Array.from(decoder.options).find(option=>option.value.includes('hevc'));
-   const fixed={frontend:'desktop',advertise:'960x540',scale:'1.0',codec:'hevc',chroma:'auto',decoder:hevc?hevc.value:'auto',audio:false,curtain:true};
+   const fixed={frontend:'desktop',advertise:'1280x720',scale:'1.0',codec:'hevc',chroma:'auto',decoder:hevc?hevc.value:'auto',audio:false,curtain:true};
    if(enabled && evaluationValues===null){
      evaluationValues=Object.fromEntries(Object.keys(fixed).map(name=>{
        const field=form.elements[name];

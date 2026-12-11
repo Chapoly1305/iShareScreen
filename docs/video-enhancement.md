@@ -7,8 +7,9 @@ model, an installed fine-tuned model, or return to Original. Browser playback is
 unchanged.
 
 For the completed research evaluation, see [the independent test results](../results/README.md).
-The runtime setup below includes a fixed-540p viewer evaluation profile. That
-profile is distinct from the offline 720p / 600 Kbps / 4:2:0 test protocol, and
+The runtime setup below includes a fixed-720p viewer evaluation profile. It
+matches the offline protocol's 1280×720 input size, but the live bitrate and
+encoder are the host's, not the offline 600 Kbps / 4:2:0 libx265 encode, so
 these instructions do not establish live performance for the reported checkpoints.
 
 ## Installation
@@ -189,23 +190,25 @@ Start `.venv/bin/iss` and enable **Super-resolution evaluation** in the connecti
 form. Enter the host Mac's address and account credentials. The profile locks:
 
 - Native desktop frontend and a single combined display window.
-- 960×540 encoded input, 100% host UI scale, and dynamic resolution disabled.
+- 1280×720 encoded input, 100% host UI scale, and dynamic resolution disabled.
 - HEVC with the client's best available HEVC decoder and audio off.
-- GPU-only PyTorch, with FP32 reference choices and a separately labeled
-  QuickSRNet MPS FP16 deployment choice; CPU fallback and Core ML are disabled.
+- GPU-only PyTorch with FP32 reference choices; CPU fallback and Core ML are
+  disabled. The QuickSRNet MPS FP16 choice requires 960×540 input, so it reports
+  an input-size error in this profile and restores Original.
 - A private virtual display (Curtain), which blanks the host's physical screen.
 
 The launcher enforces these settings even if disabled form controls are omitted
 or modified. Reconnect retains the profile. The diagnostics banner checks the
-initial negotiated canvas and warns if the host did not provide 960×540. Verify
+initial negotiated canvas and warns if the host did not provide 1280×720. Verify
 that canvas before comparing. Resizing the viewer scales the displayed image;
 it does not request a new host resolution in this mode. For visual comparisons,
 keep the viewer window size unchanged across models; ×2 reconstruction produces
-1920×1080 pixels, but the window may scale those pixels to fit its actual surface.
+2560×1440 pixels, but the window may scale those pixels to fit its actual surface.
 
 In Diagnostics → Video enhancement → Display model, switch between Original
-and installed pretrained/fine-tuned GPU models. CPU interpolation baselines
-and Core ML choices remain disabled in this profile. The fine-tuned label includes epoch, fold and current/best
+Bilinear/Bicubic/Bicubic + sharpening, and installed pretrained/fine-tuned GPU
+models. In this profile the interpolation baselines run as PyTorch GPU kernels
+equivalent to the OpenCV ones (within ±2 levels); Core ML choices remain disabled. The fine-tuned label includes epoch, fold and current/best
 checkpoint role. Diagnostics also shows the processing device, precision and
 weight hash; hover over that identity for the installed weight path. Switching
 models reuses the connection and input stream. Model-load/weight errors restore
@@ -282,7 +285,7 @@ timings are not input-to-display latency or sustained viewer FPS.
 The evaluation launcher sets `ISS_SR_GPU_ONLY=1` and
 `PYTORCH_ENABLE_MPS_FALLBACK=0` in the viewer child **before importing PyTorch**.
 `execution.py` rejects CPU devices, unavailable GPUs, enabled MPS fallback,
-CPU baselines and Core ML choices, and verifies model parameters/buffers are on
+and Core ML choices, runs interpolation baselines on the GPU, and verifies model parameters/buffers are on
 the selected GPU. Unsupported MPS operations fail instead of silently running
 on CPU. Failure restores Original, not CPU inference.
 

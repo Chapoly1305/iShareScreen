@@ -253,7 +253,7 @@ def _evaluation_values(values: dict) -> dict:
         decoder = select("hevc")
         if decoder is None:
             raise ValueError("Super-resolution evaluation requires an HEVC decoder")
-        values.update(frontend="desktop", advertise="960x540", scale="1.0",
+        values.update(frontend="desktop", advertise="1280x720", scale="1.0",
                       decoder=decoder.name, codec="hevc", chroma="auto", audio="off", curtain="on")
     return values
 
@@ -634,8 +634,8 @@ _DASH = """<!doctype html><html><head><title>iShareScreen — Diagnostics</title
  function evaluationProfile(){
    const profile=$('evaluation-profile'); profile.hidden=!evaluation;
    if(!evaluation) return;
-   const matched=evaluationCanvas&&evaluationCanvas.w===960&&evaluationCanvas.h===540;
-   profile.textContent='Super-resolution evaluation · fixed 960×540 input → ×2 reconstruction · HEVC · GPU-only PyTorch · precision shown per model · CPU fallback disabled · dynamic resolution off · audio off'
+   const matched=evaluationCanvas&&evaluationCanvas.w===1280&&evaluationCanvas.h===720;
+   profile.textContent='Super-resolution evaluation · fixed 1280×720 input → ×2 reconstruction · HEVC · GPU-only PyTorch · precision shown per model · CPU fallback disabled · dynamic resolution off · audio off'
      +(evaluationCanvas?(matched?' · canvas verified':` · WARNING: received ${evaluationCanvas.w}×${evaluationCanvas.h}; input does not match the profile`):' · awaiting canvas verification');
    profile.style.borderColor=evaluationCanvas&&!matched?'#e06c75':'#4f8cff';
  }

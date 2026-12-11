@@ -229,9 +229,10 @@ select an installed model or return to **Original (native scaling)**.
 Enhancement dependencies and model downloads are optional; browser playback and
 the ordinary viewer installation are unchanged.
 
-Enable **Super-resolution evaluation** in the connection form for a fixed 540p
+Enable **Super-resolution evaluation** in the connection form for a fixed 720p
 input with dynamic resolution disabled and GPU-only PyTorch inference. CPU
-fallback, CPU baselines and Core ML are disabled in this profile. Switch
+fallback and Core ML are disabled in this profile; interpolation baselines run
+on the GPU. Switch
 pretrained and installed fine-tuned variants without reconnecting; see the setup
 guide for weight export.
 On macOS, optional QuickSRNet-Small, PlainUSR-U, RT4KSR-S and EfRLFN backends

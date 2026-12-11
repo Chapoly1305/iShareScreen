@@ -49,7 +49,7 @@ def test_evaluation_toggle_restores_decoder_and_settings(page):
     before = settings(page)
     page.check('[name=sr_evaluation]')
     assert settings(page) == dict(frontend='desktop', codec='hevc', chroma='auto', decoder='vt-hevc444',
-                                  advertise='960x540', scale='1.0', audio=False, curtain=True)
+                                  advertise='1280x720', scale='1.0', audio=False, curtain=True)
     assert page.locator('[name=decoder]').is_disabled()
     page.locator('[name=host]').fill('example.test')
     page.uncheck('[name=sr_evaluation]')

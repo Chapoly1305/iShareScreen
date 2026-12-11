@@ -67,3 +67,11 @@ def test_fixed_choice_discovery_preserves_missing_asset_reason_and_platform(monk
     assert not option["available"] and "Apple Silicon" in option["reason"]
     with pytest.raises(ValueError,match="Apple Silicon"):
         variants.load(variants.MPS_FP16_ID)
+
+
+def test_macos_only_choices_are_hidden_elsewhere(monkeypatch,tmp_path):
+    monkeypatch.setattr(variants.sys,"platform","linux")
+    ids={r["id"] for r in variants.availability(tmp_path)}
+    hidden={variants.MPS_FP16_ID,"quicksrnet","plainusr-coreml","rt4ksr-coreml","efrlfn-coreml"}
+    assert not ids & hidden
+    assert {"quicksrnet-torch","edsr"} <= ids

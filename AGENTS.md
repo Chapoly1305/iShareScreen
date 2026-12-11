@@ -125,3 +125,66 @@ project Goals, training, evaluation, and remote GPU work.
   never stop or modify it. Refuse unexpected other GPU0 compute processes
   and check utilization before launch. GPU1 main queue now owns IMDN only,
   with EfRLFN on the concurrent GPU1 worker.
+
+## Branches, viewer runtime and canonical checkpoints (2026-12-11)
+
+The main use case is the Linux desktop viewer. macOS-only paths (Core ML,
+MPS FP16) are hidden off macOS and need no Linux work.
+
+### Branches
+
+- `myMain` carries product fixes; `cs682-video-enhancement` is the research
+  branch and must periodically merge `myMain`. Check what is missing with
+  `git log --oneline cs682-video-enhancement..myMain` (empty = up to date).
+- Last merge: `e7adda6` (myMain through `1eafc95`). Conflicts recur in
+  `proxy/media/vtdecode.py`, `frontend/desktop/app.py`, `frontend/desktop/gpu.py`:
+  keep cs682's NV12/SR rendering together with myMain's decode worker and
+  paced presentation. `Renderer.resize()` must drop the ×2 SR texture.
+
+### Running the viewer on lab (`chen@10.193.124.90`)
+
+- `source .venv/bin/activate && iss`. The package is an editable install, so
+  `iss` runs whatever branch is checked out; no reinstall after switching.
+- Model home defaults to `~/.cache/isharescreen/super_resolution`, which on lab
+  is a symlink to the repo's `.cache/super_resolution` (official weights and
+  vendor sources). `ISS_SR_HOME` overrides it.
+- **Super-resolution evaluation** in the connect form locks a 1280×720 input
+  (×2 → 2560×1440), matching the offline 720p protocol's input size; the live
+  bitrate is still the host encoder's, not the offline 600 Kbps libx265 encode.
+  GPU-only mode runs Bilinear/Bicubic/Sharpen through
+  `enhancement/gpu_interpolation.py` (within ±2 levels of OpenCV).
+- Still unavailable by design: ECBSR (no official ×2 checkpoint), CASR and
+  SPANV2 (×4 weights, offline only).
+
+### Frozen code: do not edit
+
+- `src/isharescreen/enhancement/models.py` is the training adapter; its SHA256
+  is pinned by `benchmarks/super_resolution/train_epochs.py:source_hashes()`
+  (with `train.py`, `epochs.py`, `models.lock.json`, …). Editing it breaks
+  epoch resume and `tests/test_super_resolution_sources.py`. Put live-only
+  behaviour in `variants.py` or a new module.
+
+### Canonical fine-tuned checkpoints (the published CodeSCAN results)
+
+Source of truth: `results/evidence/test/PLAN.json` → `models[]` (epoch and
+SHA256 per model). Verified copies on lab, matched by SHA256 on 2026-12-11:
+`benchmarks/super_resolution/experiments/latency-4090-1k-20261103/checkpoints/`
+
+| Model | Epoch | File | SHA256 prefix |
+| --- | --- | --- | --- |
+| EDSR | 25 | `edsr.pt` | `2c923e9ba954` |
+| IMDN | 85 | `imdn.pt` | `13a6decaec16` |
+| SAFMN | 85 | `safmn.pt` | `a891b4cfec7f` |
+| QuickSRNet | 100 | `quicksrnet.pt` | `94845ddc9326` |
+| PlainUSR | 30 | `plainusr.pt` | `17524b89fbbd` |
+| RT4KSR | 95 | `rt4ksr.pt` | `249617cfb904` |
+| EfRLFN | 100 | `efrlfn.pt` | `16b750abbd51` |
+
+- `benchmarks/super_resolution/experiments/` is git-ignored: these weights are
+  not in the repository. Do not delete or move them without a verified copy.
+- Re-verify with `sha256sum` before use; find others by hashing, not by name.
+- `legacy-720p-600k-420-v1/weights/*-cv-fold-*.pt` are older cross-validation
+  weights, not the published results.
+- These are **not yet installed** as live viewer bundles (`<model home>/fine-tuned/`).
+  `benchmarks.super_resolution.export_live` needs an epoch-run directory plus
+  audit and supports only EDSR/IMDN/SAFMN.

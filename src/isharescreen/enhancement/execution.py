@@ -9,8 +9,6 @@ def gpu_only():
 def disabled_reason(key):
     if not gpu_only() or key == "off":
         return ""
-    if key in ("bilinear", "bicubic", "sharpen"):
-        return "GPU-only mode excludes CPU interpolation baselines"
     if key == "quicksrnet" or key.endswith("-coreml"):
         return "Core ML cannot prohibit CPU execution; use the PyTorch GPU variant"
     return ""

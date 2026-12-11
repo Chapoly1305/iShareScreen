@@ -16,6 +16,7 @@ from . import models
 from . import coreml
 from . import candidates
 from . import execution
+from . import gpu_interpolation
 
 log = logging.getLogger(__name__)
 MODELS = ("edsr", "imdn", "safmn")
@@ -54,7 +55,21 @@ def _label(spec: dict) -> str:
             f"(epoch {spec['epoch']}, fold {spec['fold']}, {role})")
 
 
+def _macos_only(key: str) -> bool:
+    """Core ML and the MPS FP16 deployment can never run outside macOS."""
+    return (key in (coreml.MODEL_ID, MPS_FP16_ID)
+            or (key.endswith("-coreml") and key.removesuffix("-coreml") in coreml.CANDIDATE_IDS))
+
+
 def availability(home: Path | None = None) -> list[dict]:
+    choices = _availability(home)
+    if sys.platform != "darwin":
+        # Listing them as permanently unavailable only clutters the dropdown.
+        choices = [item for item in choices if not _macos_only(item["id"])]
+    return choices
+
+
+def _availability(home: Path | None = None) -> list[dict]:
     home = home or models.project_home()
     choices = models.availability(home)
     for item in choices:
@@ -123,6 +138,8 @@ def _load(key: str, device: str, home: Path | None, precision: str):
         if candidates.specification(candidate)["scale"] != 2:
             raise ValueError("Native ×4 candidates are offline-only; the live viewer requires ×2")
         return candidates.TorchUpscaler(candidate, device=device, home=home, precision=precision)
+    if key in gpu_interpolation.KEYS and execution.gpu_only():
+        return gpu_interpolation.GpuInterpolation(key, device)
     if not key.startswith("ft-"):
         adapter = models.Upscaler(key, device=device, home=home, precision=precision)
         if key in MODELS:
