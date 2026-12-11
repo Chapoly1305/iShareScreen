@@ -557,6 +557,50 @@ class Renderer:
             },
             primitive={"topology": wgpu.PrimitiveTopology.triangle_strip},
         )
+        # Statistics overlay: one window-sized RGBA image drawn with the
+        # cursor pipeline over the video (and under the cursor).
+        self._overlay_tex = None
+        self._overlay_bind_group = None
+        self._overlay_size = (0, 0)
+        self._overlay_uniform_buf = device.create_buffer(
+            size=16, usage=wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST)
+        device.queue.write_buffer(  # full viewport, y0 = top
+            self._overlay_uniform_buf, 0, np.array([-1, 1, 1, -1], dtype=np.float32).tobytes())
+        self._overlay_sampler = device.create_sampler(
+            mag_filter=wgpu.FilterMode.linear, min_filter=wgpu.FilterMode.linear)
+        self.last_target_size = (0, 0)
+
+    def set_overlay_image(self, rgba: "np.ndarray | None") -> None:
+        """Show an H×W×4 RGBA overlay stretched over the window; None hides it.
+        MUST be called on the render thread."""
+        if rgba is None:
+            self._overlay_tex = self._overlay_bind_group = None
+            self._overlay_size = (0, 0)
+            return
+        h, w = rgba.shape[:2]
+        if (w, h) != self._overlay_size:
+            self._overlay_tex = self._device.create_texture(
+                format=wgpu.TextureFormat.rgba8unorm,
+                usage=wgpu.TextureUsage.TEXTURE_BINDING | wgpu.TextureUsage.COPY_DST,
+                size=(w, h, 1))
+            self._overlay_bind_group = self._device.create_bind_group(
+                layout=self._cursor_bind_layout,
+                entries=[
+                    {"binding": 0, "resource": {"buffer": self._overlay_uniform_buf,
+                                                "offset": 0, "size": 16}},
+                    {"binding": 1, "resource": self._overlay_tex.create_view()},
+                    {"binding": 2, "resource": self._overlay_sampler},
+                ])
+            self._overlay_size = (w, h)
+        bpr = ((w * 4 + 255) // 256) * 256  # wgpu row alignment
+        data = rgba.reshape(h, w * 4)
+        if bpr != w * 4:
+            padded = np.zeros((h, bpr), dtype=np.uint8)
+            padded[:, : w * 4] = data
+            data = padded
+        self._device.queue.write_texture(
+            {"texture": self._overlay_tex, "origin": (0, 0, 0)},
+            np.ascontiguousarray(data), {"offset": 0, "bytes_per_row": bpr}, (w, h, 1))
 
     def _allocate_canvas(self, canvas_w, canvas_h):
         device = self._device
@@ -989,6 +1033,12 @@ class Renderer:
             rpass.set_bind_group(0, self._bind_planar)
         rpass.set_viewport(*viewport, 0.0, 1.0)
         rpass.draw(3)
+        self.last_target_size = (target_w, target_h)
+        if self._overlay_bind_group is not None and target_w > 0 and target_h > 0:
+            rpass.set_pipeline(self._cursor_pipeline)
+            rpass.set_bind_group(0, self._overlay_bind_group)
+            rpass.set_viewport(0.0, 0.0, float(target_w), float(target_h), 0.0, 1.0)
+            rpass.draw(4)
 
         # Cursor overlay: place the pixmap at the pointer (canvas texels),
         # mapped through the same letterbox transform as the video. The

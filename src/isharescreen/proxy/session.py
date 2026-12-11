@@ -1481,6 +1481,15 @@ class Session:
                 except (ValueError, TypeError):
                     log.warning("rejected enhancement model %r", value)
                 return
+            if key == "sr_dirty_tiles":
+                backend = self._enhancement_backend
+                if backend is not None:
+                    backend.set_dirty_tiles(bool(value))
+                return
+            if key == "stats_overlay":
+                self._stats_overlay = bool(value)
+                log.info("ctrl: statistics overlay %s", "on" if value else "off")
+                return
             # Audio toggle: unhook (or rehook) the sink callback. The
             # network audio still arrives; we just stop feeding it to
             # PortAudio. Cheap, reversible.

@@ -525,6 +525,12 @@ _DASH = """<!doctype html><html><head><title>iShareScreen — Diagnostics</title
    <div id="enhancement-status" style="font-size:13px;color:#9aa0a6" role="status"></div>
    <div id="enhancement-details" style="font-size:12px;color:#9aa0a6;overflow-wrap:anywhere"></div>
    <div id="enhancement-timing" style="font-size:12px;color:#9aa0a6;overflow-wrap:anywhere"></div>
+   <label style="display:flex;gap:8px;align-items:center;margin-top:10px;font-size:13px"
+     title="Draw GPU usage, frame rates, SR latency/age curves and decoder tile boundaries over the video.">
+    <input type="checkbox" id="stats-overlay" onchange="setOverlay(this.checked)"> Statistics overlay on video</label>
+   <label style="display:flex;gap:8px;align-items:center;margin-top:6px;font-size:13px"
+     title="Re-run the model only on rows of tiles that changed (plus a 32-row halo) and reuse the rest of the previous enhanced frame. Output matches full-frame processing; IMDN and fixed-size models always use full frames.">
+    <input type="checkbox" id="sr-dirty-tiles" checked onchange="setDirtyTiles(this.checked)"> Only re-enhance changed tiles</label>
   </div>
   <div class="card"><h3 title="What's being streamed and how it's decoded.">Stream</h3>
    <div class="kv" data-tip="Session lifecycle: connecting → running → ended. Stuck on 'connecting' → check the host address / username / password, or a firewall blocking TCP 5900. 'ended' unexpectedly → see the log below.">
@@ -574,6 +580,8 @@ _DASH = """<!doctype html><html><head><title>iShareScreen — Diagnostics</title
  </div></div>
 <script>
  const $ = id => document.getElementById(id);
+ function setDirtyTiles(on){ fetch('/action',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action=sr_dirty_tiles&value='+(on?'1':'0')}); }
+ function setOverlay(on){ fetch('/action',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action=stats_overlay&value='+(on?'1':'0')}); }
  function act(a){ fetch('/action',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+a}); }
  function choose(c){ fetch('/action',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action=session_choice&choice='+c}); document.getElementById('modal').classList.remove('show'); }
  const set = (id,v) => { const e=$(id); if(e) e.textContent = (v==null||v==='')?'—':v; };
@@ -628,7 +636,10 @@ _DASH = """<!doctype html><html><head><title>iShareScreen — Diagnostics</title
      ['inference_ms','model'],['download_ms','output']
    ].filter(([key])=>timing[key]!=null).map(([key,label])=>`${label} ${timing[key].toFixed(1)} ms`);
    if(state.display_upload_ms!=null) stages.push(`display enqueue ${state.display_upload_ms.toFixed(1)} ms`);
+   if(timing.mode) stages.push(`${timing.mode}${timing.input_rows!=null?` (${timing.input_rows} rows)`:''}`);
    set('enhancement-timing', state.error?'':stages.join(' · '));
+   const dirty=$('sr-dirty-tiles');
+   if(dirty && state.dirty_tiles!=null && document.activeElement!==dirty) dirty.checked=!!state.dirty_tiles;
  }
  let evaluation=false, evaluationCanvas=null;
  function evaluationProfile(){
@@ -867,6 +878,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                     self._html(b"model is unavailable in this session", 400)
                     return
                 if not _send_command({"action":"set", "key":"enhancement", "value":model}):
+                    self._html(b"session control is disconnected", 503)
+                    return
+            elif action == "sr_dirty_tiles":
+                if not _send_command({"action": "set", "key": "sr_dirty_tiles",
+                                      "value": values.get("value") == "1"}):
+                    self._html(b"session control is disconnected", 503)
+                    return
+            elif action == "stats_overlay":
+                if not _send_command({"action": "set", "key": "stats_overlay",
+                                      "value": values.get("value") == "1"}):
                     self._html(b"session control is disconnected", 503)
                     return
             elif action == "reconnect":

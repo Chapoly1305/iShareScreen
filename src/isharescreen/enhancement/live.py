@@ -25,6 +25,75 @@ class CanvasSnapshot(NamedTuple):
     tiles: tuple[tuple[TileFrame, int], ...]
 
 
+# Dirty-tile refinement: when only some tiles changed, re-run the model on the
+# changed rows only and paste them into the previous enhanced frame. Output
+# rows within HALO of a change are recomputed too (their receptive field sees
+# it), from input extended by another HALO.
+# Measured 2026-12-11 on an RTX 4090 at 720p (tests/test_enhancement_dirty.py):
+# - EDSR, SAFMN: within ±2 levels of full-frame output; one changed tile
+#   takes 22–45 ms instead of ~98 ms.
+# - QuickSRNet, PlainUSR, RT4KSR: exact, but ~2–7 ms either way: no gain.
+# - IMDN, EfRLFN: attention/statistics over the whole image, so a crop
+#   changes ~5–17 % of pixels by up to 33 levels: never refine these.
+DIRTY_HALO = 32
+DIRTY_FAMILIES = frozenset({"edsr", "safmn"})
+DIRTY_MAX_FRACTION = 0.6  # above this a full frame is no slower
+
+
+def dirty_capable(key: str) -> bool:
+    if "coreml" in key or "mps-fp16" in key:  # fixed-shape deployments
+        return False
+    return key.removeprefix("ft-").split("-")[0] in DIRTY_FAMILIES
+
+
+def dirty_rows(previous, current):
+    """Changed canvas row spans between two snapshots, merged; None if the
+    geometry differs (then the whole frame must be processed)."""
+    if (previous.width, previous.height, len(previous.tiles)) != (
+        current.width, current.height, len(current.tiles)
+    ):
+        return None
+    spans = []
+    for i, ((old, old_slot), (new, slot)) in enumerate(zip(previous.tiles, current.tiles)):
+        if old_slot != slot:
+            return None
+        if new is old or new == old:
+            continue
+        y0, y1 = i * slot, min((i + 1) * slot, current.height)
+        if y1 <= y0:
+            continue
+        if spans and spans[-1][1] >= y0:
+            spans[-1] = (spans[-1][0], max(spans[-1][1], y1))
+        else:
+            spans.append((y0, y1))
+    return spans
+
+
+def refine_rows(model, rgb, previous, spans, halo=DIRTY_HALO):
+    """Re-enhance only `spans` of `rgb`, pasted into a copy of `previous`."""
+    height = rgb.shape[0]
+    regions = []  # (out0, out1, in0, in1), merged where inputs overlap
+    for y0, y1 in spans:
+        o0, o1 = max(0, y0 - halo), min(height, y1 + halo)
+        i0, i1 = max(0, o0 - halo), min(height, o1 + halo)
+        if regions and regions[-1][3] >= i0:
+            p = regions[-1]
+            o0, i0 = p[0], p[2]
+            regions[-1] = (o0, o1, i0, i1)
+        else:
+            regions.append((o0, o1, i0, i1))
+    out = previous.copy()
+    total = {}
+    for o0, o1, i0, i1 in regions:
+        part, timing = model(np.ascontiguousarray(rgb[i0:i1]))
+        out[2 * o0 : 2 * o1] = part[2 * (o0 - i0) : 2 * (o1 - i0)]
+        for name, value in timing.items():
+            if isinstance(value, (int, float)):
+                total[name] = total.get(name, 0.0) + value
+    total["input_rows"] = sum(i1 - i0 for _, _, i0, i1 in regions)
+    return out, total
+
+
 class FrameRequest(NamedTuple):
     """One replaceable request, owned by a control/geometry generation."""
 
@@ -143,6 +212,8 @@ class EnhancementWorker:
         )
         self._revision = 0
         self._closed = False
+        # Runtime toggle (Diagnostics); ISS_SR_DIRTY_TILES=0 starts disabled.
+        self.dirty_tiles = os.environ.get("ISS_SR_DIRTY_TILES", "1") != "0"
         self._options = availability()
         self._stats = {
             "selected": "off",
@@ -190,6 +261,12 @@ class EnhancementWorker:
                 display_upload_ms=None,
             )
             self._cv.notify_all()
+
+    def set_dirty_tiles(self, enabled: bool) -> None:
+        """Toggle dirty-tile refinement; takes effect on the next frame."""
+        with self._cv:
+            self.dirty_tiles = bool(enabled)
+        log.info("enhancement: dirty-tile refinement %s", "on" if enabled else "off")
 
     def invalidate(self):
         """Discard in-flight old-geometry output after a canvas rebuild."""
@@ -287,6 +364,8 @@ class EnhancementWorker:
                 pending=int(self._pending is not None),
                 generation=self._generation,
                 content_revision=self._revision,
+                dirty_tiles=self.dirty_tiles,
+                dirty_supported=dirty_capable(self._selected),
                 p50_ms=float(np.median(self._latencies)) if self._latencies else None,
             )
 
@@ -308,6 +387,9 @@ class EnhancementWorker:
 
     def _run(self):
         model, loaded = None, "off"
+        # Last result this thread produced, for dirty-tile refinement:
+        # (generation, key, snapshot, enhanced rgb).
+        previous = None
         while True:
             with self._cv:
                 self._cv.wait_for(
@@ -362,7 +444,29 @@ class EnhancementWorker:
                         return
                     if generation != self._generation:
                         continue  # Canvas assembly also runs outside the control lock.
-                out, timing = model(rgb)
+                spans = None
+                if (
+                    previous is not None
+                    and previous[:2] == (generation, key)
+                    and isinstance(frame, CanvasSnapshot)
+                    and self.dirty_tiles
+                    and dirty_capable(key)
+                ):
+                    spans = dirty_rows(previous[2], frame)
+                changed = sum(y1 - y0 for y0, y1 in spans) if spans is not None else None
+                if spans is not None and changed == 0:
+                    out, timing = previous[3], {"total_ms": 0.0}
+                    mode = "unchanged"
+                elif spans is not None and changed <= DIRTY_MAX_FRACTION * rgb.shape[0]:
+                    out, timing = refine_rows(model, rgb, previous[3], spans)
+                    mode = "dirty"
+                else:
+                    out, timing = model(rgb)
+                    timing["input_rows"] = rgb.shape[0]
+                    mode = "full"
+                previous = (generation, key, frame, out) if isinstance(frame, CanvasSnapshot) else None
+                timing["mode"] = mode
+                timing["changed_rows"] = changed if changed is not None else rgb.shape[0]
                 timing["assembly_ms"] = assembly_ms
                 timing["assembly_and_processing_ms"] = (
                     time.monotonic() - started

@@ -27,6 +27,7 @@ from .audio_sink import make_audio_sink
 from .gpu import Renderer
 from .keymap import GLFW_KEY_TO_X11, OPTION_TYPES_TEXT, glfw_button_to_rfb_bit
 from ...enhancement.live import EnhancementDisplay, EnhancementWorker
+from .stats_overlay import StatsOverlay
 
 
 # X11 keysyms for the Cmd-equivalent (Super_L / Super_R). When Ctrl→Cmd
@@ -505,6 +506,11 @@ def _run_viewer(
     session._enhancement_backend = enhancement
     sr_display = EnhancementDisplay(enhancement, renderer, canvas_w, canvas_h, num_tiles)
     renderer.expect_tiles(num_tiles)
+    # On-video statistics overlay (Diagnostics toggle or ISS_STATS_OVERLAY=1).
+    stats = StatsOverlay(num_tiles)
+    resources.callback(stats.close)
+    if not hasattr(session, "_stats_overlay"):
+        session._stats_overlay = os.environ.get("ISS_STATS_OVERLAY") == "1"
 
     def _cursor_user_mult() -> float:
         """Manual ISS_CURSOR_SCALE multiplier (default 1.0)."""
@@ -1265,6 +1271,7 @@ def _run_viewer(
         renderer.resize(canvas_w, canvas_h, force=True)
         renderer.expect_tiles(num_tiles)
         sr_display.reconfigure(renderer, canvas_w, canvas_h, num_tiles)
+        stats.reset(num_tiles)
         # In the default single-monitor/auto mode, a layout gap may first
         # appear on a later dynamic resize rather than in the initial layout.
         # Arm the corrective crop then too. `_mw_views` is non-empty once a
@@ -1483,6 +1490,7 @@ def _run_viewer(
             first_seen[ti] = True
             renderer.upload_tile(ti, tf, slot_h)
             sr_display.update_tile(ti, tf, slot_h)
+            stats.note_tile(ti, tf if session._stats_overlay else None)
             any_fresh = True
 
         pending_present |= any_fresh
@@ -1503,6 +1511,18 @@ def _run_viewer(
         _sec_moved = _canvas_cursor and any(
             sv.cursor != sv.last_drawn for sv in secondaries)
         pending_present |= sr_changed or cursor_moved or _sec_moved or _cursor_dirty["v"]
+        if session._stats_overlay:
+            target_w, target_h = renderer.last_target_size
+            if stats.due() and target_w and target_h and slot_h_resolved:
+                stats.sample(enhancement.snapshot(), _decoder_label(session))
+                stats.request(target_w, target_h, renderer.source_rect(), slot_h)
+            image = stats.take()  # drawn off the render thread
+            if image is not None:
+                renderer.set_overlay_image(image)
+                pending_present = True
+        elif renderer._overlay_bind_group is not None:
+            renderer.set_overlay_image(None)
+            pending_present = True
         if pending_present and any(first_seen) and time.monotonic() >= next_present_t:
             attempted_draw = True
             pending_present = False
@@ -1518,6 +1538,7 @@ def _run_viewer(
                     sv.last_drawn = sv.cursor
             else:
                 window.force_draw()
+            stats.note_present()
             _last_drawn_cursor = cursor
             _cursor_dirty["v"] = False
         # A normal draw already submits staged texture writes. Flush explicitly
@@ -1529,6 +1550,11 @@ def _run_viewer(
 
     log.info("desktop frontend closing")
     return 0
+
+
+def _decoder_label(session) -> str:
+    decoder = getattr(session, "_decoder", None)
+    return str(getattr(decoder, "_hw_name", None) or "software")
 
 
 def run(config: SessionConfig, *, exit_process: bool = False, **options) -> int:

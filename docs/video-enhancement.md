@@ -285,6 +285,21 @@ after installing its official assets. Restart the viewer to discover new bundles
 - The native renderer uploads RGB reconstructions while keeping cursor composition
   separate. Switching models, resizing or returning to Original invalidates stale
   results. A model/upload failure restores the original rendering path.
+- **Statistics overlay** (Diagnostics → Video enhancement → "Statistics overlay
+  on video", or `ISS_STATS_OVERLAY=1`): draws decoder tile boundaries with each
+  tile's update rate, and a panel with GPU usage/VRAM (NVML), video frame rate vs window redraws per second (the redraw count is higher: each tile arrival, cursor move and SR result redraws, up to `ISS_PRESENT_FPS`=120), SR
+  latency, inference time, output age and SR output rate, plus 30-second
+  curves. Super-resolution input is one frame composed from the latest state of
+  every tile (`TileCanvas`); tiles have no shared timestamp.
+- **Only re-enhance changed tiles** (Diagnostics toggle, on by default;
+  `ISS_SR_DIRTY_TILES=0` starts it off): for EDSR and SAFMN, when at most 60 %
+  of rows changed, the model re-runs only on the changed tiles' rows plus a
+  32-row halo and pastes them into the previous enhanced frame. Output stays
+  within ±2 levels of full-frame processing; one changed 720p tile takes
+  22–45 ms instead of ~98 ms on an RTX 4090. IMDN and EfRLFN use whole-image
+  statistics (a crop changes their output), and the lightweight models gain
+  nothing, so they always process full frames. The overlay shows the last
+  pass (`full`/`dirty`, input rows).
 - Content changes do not clear the enhanced picture: the last enhanced frame
   stays until a newer one is ready, so the display never alternates between
   enhanced and native pixels when content changes faster than inference. The
