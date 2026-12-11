@@ -1,6 +1,7 @@
 """Preserve HEVC source chroma and refuse unsupported native plane layouts."""
 
 from types import SimpleNamespace
+import gc
 import re
 import threading
 
@@ -26,6 +27,8 @@ SPS_444 = next(
 def test_session_selects_source_sampling(monkeypatch, sps, expected):
     decoder = vtdecode.VTHevcDecoder.__new__(vtdecode.VTHevcDecoder)
     decoder._lock = threading.Lock()
+    decoder._worker = None
+    decoder._tiles = []
     monkeypatch.setattr(decoder, "_build_session_locked", lambda: None)
     decoder.set_params(b"vps", sps, {0: b"pps"})
     assert decoder._output_format == expected
@@ -36,8 +39,9 @@ class Plane:
         self.data = data
 
     def as_buffer(self, size):
+        # pyobjc exposes CVPixelBuffer planes as writable buffers.
         assert len(self.data) == size
-        return self.data
+        return bytearray(self.data)
 
 
 def quartz(fmt, cw, ch):
@@ -79,6 +83,10 @@ def test_native_planes_reach_rgb_consumer_with_correct_shape(monkeypatch, fmt, c
     assert len(frame.y) == 32 and len(frame.u) == 8 * ch and frame.v is None
     pixels = tile_rgb(frame)
     assert pixels.shape == (4, 4, 3) and np.max(pixels) - np.min(pixels) <= 1
+    # Planes are zero-copy views; the buffer unlocks once they are released.
+    assert state.unlocks == 0
+    del frame, pixels
+    gc.collect()
     assert state.unlocks == 1
 
 
