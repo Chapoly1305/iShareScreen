@@ -1,0 +1,3615 @@
+{
+ "schema": "isharescreen_blind_ab_v2",
+ "created": "2026-12-11T22:38:37+00:00",
+ "scenes": "/home/chen/iShareScreen/benchmarks/super_resolution/blind_ab_scenes.json",
+ "seed": 1591328380,
+ "design": [
+  {
+   "id": "Q1",
+   "title": "Fine-tuned (ours) vs official pretrained",
+   "pairs": [
+    [
+     "ft-edsr-codescan-epoch-25",
+     "edsr",
+     8
+    ],
+    [
+     "ft-imdn-codescan-epoch-85",
+     "imdn",
+     8
+    ],
+    [
+     "ft-safmn-codescan-epoch-85",
+     "safmn",
+     8
+    ],
+    [
+     "ft-efrlfn-codescan-epoch-100",
+     "efrlfn",
+     8
+    ],
+    [
+     "ft-quicksrnet-codescan-epoch-100",
+     "quicksrnet-torch",
+     16
+    ],
+    [
+     "ft-plainusr-codescan-epoch-30",
+     "plainusr",
+     16
+    ],
+    [
+     "ft-rt4ksr-codescan-epoch-95",
+     "rt4ksr",
+     16
+    ]
+   ]
+  },
+  {
+   "id": "Q2",
+   "title": "Lightweight SR vs Bicubic + sharpening",
+   "pairs": [
+    [
+     "ft-quicksrnet-codescan-epoch-100",
+     "sharpen",
+     10
+    ]
+   ]
+  },
+  {
+   "id": "Q3",
+   "title": "SR vs the viewer without SR (bilinear scaling)",
+   "pairs": [
+    [
+     "ft-edsr-codescan-epoch-25",
+     "bilinear",
+     6
+    ],
+    [
+     "ft-quicksrnet-codescan-epoch-100",
+     "bilinear",
+     6
+    ]
+   ]
+  },
+  {
+   "id": "Q4",
+   "title": "Large models among themselves",
+   "pairs": [
+    [
+     "ft-edsr-codescan-epoch-25",
+     "ft-imdn-codescan-epoch-85",
+     8
+    ],
+    [
+     "ft-edsr-codescan-epoch-25",
+     "ft-safmn-codescan-epoch-85",
+     8
+    ],
+    [
+     "ft-imdn-codescan-epoch-85",
+     "ft-safmn-codescan-epoch-85",
+     8
+    ]
+   ]
+  },
+  {
+   "id": "Q5",
+   "title": "Best model vs the original",
+   "pairs": [
+    [
+     "ft-edsr-codescan-epoch-25",
+     "original",
+     10
+    ]
+   ]
+  }
+ ],
+ "controls": 12,
+ "methods": [
+  "bilinear",
+  "edsr",
+  "efrlfn",
+  "ft-edsr-codescan-epoch-25",
+  "ft-efrlfn-codescan-epoch-100",
+  "ft-imdn-codescan-epoch-85",
+  "ft-plainusr-codescan-epoch-30",
+  "ft-quicksrnet-codescan-epoch-100",
+  "ft-rt4ksr-codescan-epoch-95",
+  "ft-safmn-codescan-epoch-85",
+  "imdn",
+  "original",
+  "plainusr",
+  "quicksrnet-torch",
+  "rt4ksr",
+  "safmn",
+  "sharpen"
+ ],
+ "crop_output_px": [
+  800,
+  560
+ ],
+ "protocol": "1920x1080 original -> CodeSCAN test encode (720p/600 Kbps/4:2:0 libx265, frame 45) -> native x2 (2560x1440), 800x560 crop shown 1:1; 'original' and ref = aligned original, Lanczos-scaled to 2560x1440; bilinear/bicubic/sharpen are the viewer's OpenCV baselines",
+ "trials": [
+  {
+   "trial": 1,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "pdf-dense-two-column",
+   "left": "ft-plainusr-codescan-epoch-30",
+   "right": "plainusr",
+   "crop": [
+    1008,
+    512,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "tiny font",
+    "dense"
+   ],
+   "origin": "historical test view doclaynet-bc12b6e7ba5af68f"
+  },
+  {
+   "trial": 2,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "web-plain-serif",
+   "left": "rt4ksr",
+   "right": "ft-rt4ksr-codescan-epoch-95",
+   "crop": [
+    496,
+    296,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "small serif"
+   ],
+   "origin": "historical test view web-test-01"
+  },
+  {
+   "trial": 3,
+   "question": "Q3",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "bilinear"
+   ],
+   "sample": "pdf-yellow-highlight",
+   "left": "bilinear",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    880,
+    584,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "highlight",
+    "bold"
+   ],
+   "origin": "historical test view doclaynet-897f11637447c85d"
+  },
+  {
+   "trial": 4,
+   "question": "control",
+   "pair": [
+    "edsr",
+    "edsr"
+   ],
+   "sample": "finder-over-ide",
+   "left": "edsr",
+   "right": "edsr",
+   "crop": [
+    752,
+    80,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "icons",
+    "list view"
+   ],
+   "origin": "Mac validation 2026-10-15_18-13-40 frame 150"
+  },
+  {
+   "trial": 5,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "finder-over-ide",
+   "left": "ft-rt4ksr-codescan-epoch-95",
+   "right": "rt4ksr",
+   "crop": [
+    752,
+    80,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "icons",
+    "list view"
+   ],
+   "origin": "Mac validation 2026-10-15_18-13-40 frame 150"
+  },
+  {
+   "trial": 6,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "pdf-photo-text",
+   "left": "quicksrnet-torch",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    674,
+    728,
+    800,
+    560
+   ],
+   "category": "image",
+   "tags": [
+    "photo",
+    "serif columns"
+   ],
+   "origin": "historical test view doclaynet-a832ddaa54c4c5a3"
+  },
+  {
+   "trial": 7,
+   "question": "Q5",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "original"
+   ],
+   "sample": "table-numbers",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "original",
+   "crop": [
+    624,
+    152,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "numeric table"
+   ],
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 2520"
+  },
+  {
+   "trial": 8,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "pdf-large-serif-title",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    880,
+    368,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "large serif"
+   ],
+   "origin": "historical test view doclaynet-477a76933cd1bf27"
+  },
+  {
+   "trial": 9,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-imdn-codescan-epoch-85"
+   ],
+   "sample": "terminal-yellow-dense-log",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    496,
+    296,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "dense log"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 2460"
+  },
+  {
+   "trial": 10,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-imdn-codescan-epoch-85"
+   ],
+   "sample": "cjk-markdown-dense",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    368,
+    368,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "CJK",
+    "dense",
+    "headings"
+   ],
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 2880"
+  },
+  {
+   "trial": 11,
+   "question": "control",
+   "pair": [
+    "original",
+    "original"
+   ],
+   "sample": "terminal-yellow-dense-log",
+   "left": "original",
+   "right": "original",
+   "crop": [
+    496,
+    296,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "dense log"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 2460"
+  },
+  {
+   "trial": 12,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "pdf-scatter-large-axis",
+   "left": "ft-quicksrnet-codescan-epoch-100",
+   "right": "quicksrnet-torch",
+   "crop": [
+    880,
+    296,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "large font",
+    "coloured markers"
+   ],
+   "origin": "historical test view doclaynet-d18878f0fcd599cc"
+  },
+  {
+   "trial": 13,
+   "question": "Q1",
+   "pair": [
+    "ft-efrlfn-codescan-epoch-100",
+    "efrlfn"
+   ],
+   "sample": "font-sans-medium",
+   "left": "ft-efrlfn-codescan-epoch-100",
+   "right": "efrlfn",
+   "crop": [
+    306,
+    324,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "13–24 px",
+    "sans"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-sans"
+  },
+  {
+   "trial": 14,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "pdf-photo-text",
+   "left": "ft-plainusr-codescan-epoch-30",
+   "right": "plainusr",
+   "crop": [
+    674,
+    728,
+    800,
+    560
+   ],
+   "category": "image",
+   "tags": [
+    "photo",
+    "serif columns"
+   ],
+   "origin": "historical test view doclaynet-a832ddaa54c4c5a3"
+  },
+  {
+   "trial": 15,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "ui-settings-dialog",
+   "left": "plainusr",
+   "right": "ft-plainusr-codescan-epoch-30",
+   "crop": [
+    522,
+    238,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "toggles",
+    "tabs",
+    "11–13 px",
+    "low-contrast hint"
+   ],
+   "origin": "blind_ab_synthetic.ui-settings-dialog"
+  },
+  {
+   "trial": 16,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "cjk-markdown-dense",
+   "left": "ft-plainusr-codescan-epoch-30",
+   "right": "plainusr",
+   "crop": [
+    368,
+    368,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "CJK",
+    "dense",
+    "headings"
+   ],
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 2880"
+  },
+  {
+   "trial": 17,
+   "question": "Q3",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "bilinear"
+   ],
+   "sample": "magazine-photo-headline",
+   "left": "bilinear",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    1136,
+    656,
+    800,
+    560
+   ],
+   "category": "image",
+   "tags": [
+    "photo",
+    "large coloured headline"
+   ],
+   "origin": "historical test view doclaynet-fd5d640f9861c4c6"
+  },
+  {
+   "trial": 18,
+   "question": "Q1",
+   "pair": [
+    "ft-safmn-codescan-epoch-85",
+    "safmn"
+   ],
+   "sample": "magazine-photo-headline",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "safmn",
+   "crop": [
+    1136,
+    656,
+    800,
+    560
+   ],
+   "category": "image",
+   "tags": [
+    "photo",
+    "large coloured headline"
+   ],
+   "origin": "historical test view doclaynet-fd5d640f9861c4c6"
+  },
+  {
+   "trial": 19,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "font-serif-small",
+   "left": "ft-plainusr-codescan-epoch-30",
+   "right": "plainusr",
+   "crop": [
+    306,
+    0,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "9–16 px",
+    "serif",
+    "cream"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-serif"
+  },
+  {
+   "trial": 20,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "markdown-spec-doc",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    1008,
+    224,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "markdown",
+    "headings",
+    "inline code"
+   ],
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 1520"
+  },
+  {
+   "trial": 21,
+   "question": "Q5",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "original"
+   ],
+   "sample": "web-plain-serif",
+   "left": "original",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    496,
+    296,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "small serif"
+   ],
+   "origin": "historical test view web-test-01"
+  },
+  {
+   "trial": 22,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "pdf-finance-table-bars",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "ft-safmn-codescan-epoch-85",
+   "crop": [
+    624,
+    368,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "table",
+    "bar chart",
+    "colour"
+   ],
+   "origin": "historical test view doclaynet-2271fdca260e8f64"
+  },
+  {
+   "trial": 23,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "ui-browser-start-icons",
+   "left": "quicksrnet-torch",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    752,
+    152,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "colour icons",
+    "wallpaper",
+    "small labels"
+   ],
+   "origin": "Mac validation 2026-10-15_18-25-36 frame 120"
+  },
+  {
+   "trial": 24,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-imdn-codescan-epoch-85"
+   ],
+   "sample": "code-light-dense",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    368,
+    152,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "light theme",
+    "tiny mono"
+   ],
+   "origin": "historical test view code-test-01"
+  },
+  {
+   "trial": 25,
+   "question": "Q4",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "finder-over-ide",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    752,
+    80,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "icons",
+    "list view"
+   ],
+   "origin": "Mac validation 2026-10-15_18-13-40 frame 150"
+  },
+  {
+   "trial": 26,
+   "question": "Q2",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "sharpen"
+   ],
+   "sample": "ui-settings-dialog",
+   "left": "sharpen",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    522,
+    238,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "toggles",
+    "tabs",
+    "11–13 px",
+    "low-contrast hint"
+   ],
+   "origin": "blind_ab_synthetic.ui-settings-dialog"
+  },
+  {
+   "trial": 27,
+   "question": "Q3",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "bilinear"
+   ],
+   "sample": "font-mono-dark-small",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "bilinear",
+   "crop": [
+    306,
+    0,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "8–14 px",
+    "mono",
+    "dark",
+    "colours"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-mono-dark"
+  },
+  {
+   "trial": 28,
+   "question": "Q1",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "imdn"
+   ],
+   "sample": "ui-app-icon-grid",
+   "left": "ft-imdn-codescan-epoch-85",
+   "right": "imdn",
+   "crop": [
+    624,
+    584,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "colour icons",
+    "small labels"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 120"
+  },
+  {
+   "trial": 29,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "pdf-prose-heading",
+   "left": "rt4ksr",
+   "right": "ft-rt4ksr-codescan-epoch-95",
+   "crop": [
+    444,
+    584,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "blue heading",
+    "sans prose"
+   ],
+   "origin": "historical test view doclaynet-e6ea3087306101df"
+  },
+  {
+   "trial": 30,
+   "question": "Q2",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "sharpen"
+   ],
+   "sample": "font-serif-small",
+   "left": "sharpen",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    306,
+    0,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "9–16 px",
+    "serif",
+    "cream"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-serif"
+  },
+  {
+   "trial": 31,
+   "question": "Q5",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "original"
+   ],
+   "sample": "codescan-b6c09116",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "original",
+   "crop": [
+    322,
+    112,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "CodeSCAN test",
+    "CSS"
+   ],
+   "origin": "CodeSCAN test b6c091164a6249326b13d1b6"
+  },
+  {
+   "trial": 32,
+   "question": "Q2",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "sharpen"
+   ],
+   "sample": "terminal-synthetic-dark",
+   "left": "ft-quicksrnet-codescan-epoch-100",
+   "right": "sharpen",
+   "crop": [
+    624,
+    296,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "dark",
+    "mono",
+    "status colours"
+   ],
+   "origin": "Mac validation 2026-10-15_18-05-44 frame 250"
+  },
+  {
+   "trial": 33,
+   "question": "Q3",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "bilinear"
+   ],
+   "sample": "pdf-plot-text",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "bilinear",
+   "crop": [
+    444,
+    152,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "line plot",
+    "small labels"
+   ],
+   "origin": "historical test view doclaynet-930c92b66cdbb359"
+  },
+  {
+   "trial": 34,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "spec-sheet-tables",
+   "left": "rt4ksr",
+   "right": "ft-rt4ksr-codescan-epoch-95",
+   "crop": [
+    880,
+    296,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "tables",
+    "small sans"
+   ],
+   "origin": "historical test view doclaynet-18a6527431802b2c"
+  },
+  {
+   "trial": 35,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "colour-text-red-green-yellow-grey",
+   "left": "plainusr",
+   "right": "ft-plainusr-codescan-epoch-30",
+   "crop": [
+    1186,
+    698,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "red/green/yellow/grey backgrounds",
+    "low contrast"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 36,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "code-dark-dense",
+   "left": "ft-plainusr-codescan-epoch-30",
+   "right": "plainusr",
+   "crop": [
+    240,
+    152,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "dark theme",
+    "tiny mono",
+    "syntax colours"
+   ],
+   "origin": "historical test view code-test-00"
+  },
+  {
+   "trial": 37,
+   "question": "Q2",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "sharpen"
+   ],
+   "sample": "table-numbers",
+   "left": "sharpen",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    624,
+    152,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "numeric table"
+   ],
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 2520"
+  },
+  {
+   "trial": 38,
+   "question": "Q5",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "original"
+   ],
+   "sample": "colour-text-light-dark-blue",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "original",
+   "crop": [
+    138,
+    80,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "white/black/blue backgrounds"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 39,
+   "question": "Q1",
+   "pair": [
+    "ft-efrlfn-codescan-epoch-100",
+    "efrlfn"
+   ],
+   "sample": "code-light-dense",
+   "left": "efrlfn",
+   "right": "ft-efrlfn-codescan-epoch-100",
+   "crop": [
+    368,
+    152,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "light theme",
+    "tiny mono"
+   ],
+   "origin": "historical test view code-test-01"
+  },
+  {
+   "trial": 40,
+   "question": "control",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-edsr-codescan-epoch-25"
+   ],
+   "sample": "spec-sheet-tables",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    880,
+    296,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "tables",
+    "small sans"
+   ],
+   "origin": "historical test view doclaynet-18a6527431802b2c"
+  },
+  {
+   "trial": 41,
+   "question": "Q1",
+   "pair": [
+    "ft-safmn-codescan-epoch-85",
+    "safmn"
+   ],
+   "sample": "colour-text-light-dark-blue",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "safmn",
+   "crop": [
+    138,
+    80,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "white/black/blue backgrounds"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 42,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "web-chinese-video-thumbnails",
+   "left": "rt4ksr",
+   "right": "ft-rt4ksr-codescan-epoch-95",
+   "crop": [
+    1520,
+    224,
+    800,
+    560
+   ],
+   "category": "image",
+   "tags": [
+    "CJK",
+    "thumbnails",
+    "colour"
+   ],
+   "origin": "Mac validation 2026-10-15_17-54-06 frame 1060"
+  },
+  {
+   "trial": 43,
+   "question": "control",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "ft-quicksrnet-codescan-epoch-100"
+   ],
+   "sample": "colour-text-red-green-yellow-grey",
+   "left": "ft-quicksrnet-codescan-epoch-100",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    1186,
+    698,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "red/green/yellow/grey backgrounds",
+    "low contrast"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 44,
+   "question": "Q1",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "edsr"
+   ],
+   "sample": "colour-text-red-green-yellow-grey",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "edsr",
+   "crop": [
+    1186,
+    698,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "red/green/yellow/grey backgrounds",
+    "low contrast"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 45,
+   "question": "control",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "ft-imdn-codescan-epoch-85"
+   ],
+   "sample": "cjk-markdown-dense",
+   "left": "ft-imdn-codescan-epoch-85",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    368,
+    368,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "CJK",
+    "dense",
+    "headings"
+   ],
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 2880"
+  },
+  {
+   "trial": 46,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "ui-browser-start-icons",
+   "left": "quicksrnet-torch",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    752,
+    152,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "colour icons",
+    "wallpaper",
+    "small labels"
+   ],
+   "origin": "Mac validation 2026-10-15_18-25-36 frame 120"
+  },
+  {
+   "trial": 47,
+   "question": "Q2",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "sharpen"
+   ],
+   "sample": "codescan-78e04244",
+   "left": "sharpen",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    44,
+    168,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "CodeSCAN test",
+    "Shell"
+   ],
+   "origin": "CodeSCAN test 78e04244710e1863708280d6"
+  },
+  {
+   "trial": 48,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-imdn-codescan-epoch-85"
+   ],
+   "sample": "ui-app-icon-grid",
+   "left": "ft-imdn-codescan-epoch-85",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    624,
+    584,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "colour icons",
+    "small labels"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 120"
+  },
+  {
+   "trial": 49,
+   "question": "Q3",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "bilinear"
+   ],
+   "sample": "ui-browser-start-icons",
+   "left": "bilinear",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    752,
+    152,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "colour icons",
+    "wallpaper",
+    "small labels"
+   ],
+   "origin": "Mac validation 2026-10-15_18-25-36 frame 120"
+  },
+  {
+   "trial": 50,
+   "question": "Q5",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "original"
+   ],
+   "sample": "pdf-prose-heading",
+   "left": "original",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    444,
+    584,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "blue heading",
+    "sans prose"
+   ],
+   "origin": "historical test view doclaynet-e6ea3087306101df"
+  },
+  {
+   "trial": 51,
+   "question": "Q1",
+   "pair": [
+    "ft-efrlfn-codescan-epoch-100",
+    "efrlfn"
+   ],
+   "sample": "terminal-synthetic-dark",
+   "left": "efrlfn",
+   "right": "ft-efrlfn-codescan-epoch-100",
+   "crop": [
+    624,
+    296,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "dark",
+    "mono",
+    "status colours"
+   ],
+   "origin": "Mac validation 2026-10-15_18-05-44 frame 250"
+  },
+  {
+   "trial": 52,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "web-chinese-table",
+   "left": "quicksrnet-torch",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    496,
+    584,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "CJK",
+    "table"
+   ],
+   "origin": "Mac validation 2026-10-15_17-44-40 frame 280"
+  },
+  {
+   "trial": 53,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "web-course-selection",
+   "left": "ft-plainusr-codescan-epoch-30",
+   "right": "plainusr",
+   "crop": [
+    752,
+    368,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "blue selection",
+    "links"
+   ],
+   "origin": "Mac validation 2026-10-15_17-54-06 frame 1570"
+  },
+  {
+   "trial": 54,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "codescan-b6c09116",
+   "left": "quicksrnet-torch",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    452,
+    26,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "CodeSCAN test",
+    "CSS"
+   ],
+   "origin": "CodeSCAN test b6c091164a6249326b13d1b6"
+  },
+  {
+   "trial": 55,
+   "question": "Q1",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "edsr"
+   ],
+   "sample": "terminal-yellow-dense-log",
+   "left": "edsr",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    496,
+    296,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "dense log"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 2460"
+  },
+  {
+   "trial": 56,
+   "question": "Q1",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "edsr"
+   ],
+   "sample": "font-serif-medium",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "edsr",
+   "crop": [
+    306,
+    368,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "14–28 px",
+    "serif"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-serif"
+  },
+  {
+   "trial": 57,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "colour-text-light-dark-blue",
+   "left": "quicksrnet-torch",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    138,
+    80,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "white/black/blue backgrounds"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 58,
+   "question": "control",
+   "pair": [
+    "bilinear",
+    "bilinear"
+   ],
+   "sample": "pdf-plot-text",
+   "left": "bilinear",
+   "right": "bilinear",
+   "crop": [
+    444,
+    152,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "line plot",
+    "small labels"
+   ],
+   "origin": "historical test view doclaynet-930c92b66cdbb359"
+  },
+  {
+   "trial": 59,
+   "question": "control",
+   "pair": [
+    "ft-efrlfn-codescan-epoch-100",
+    "ft-efrlfn-codescan-epoch-100"
+   ],
+   "sample": "ide-light-python",
+   "left": "ft-efrlfn-codescan-epoch-100",
+   "right": "ft-efrlfn-codescan-epoch-100",
+   "crop": [
+    240,
+    296,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "light IDE",
+    "small mono"
+   ],
+   "origin": "Mac validation 2026-10-15_18-09-37 frame 450"
+  },
+  {
+   "trial": 60,
+   "question": "Q2",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "sharpen"
+   ],
+   "sample": "slide-gradient",
+   "left": "sharpen",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    138,
+    152,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "slide",
+    "large text",
+    "gradient",
+    "bars"
+   ],
+   "origin": "blind_ab_synthetic.slide-gradient"
+  },
+  {
+   "trial": 61,
+   "question": "Q1",
+   "pair": [
+    "ft-safmn-codescan-epoch-85",
+    "safmn"
+   ],
+   "sample": "ide-dark-chinese-terminal",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "safmn",
+   "crop": [
+    624,
+    512,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "dark IDE",
+    "CJK"
+   ],
+   "origin": "Mac validation 2026-10-15_17-54-52 frame 410"
+  },
+  {
+   "trial": 62,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "spec-sheet-tables",
+   "left": "ft-quicksrnet-codescan-epoch-100",
+   "right": "quicksrnet-torch",
+   "crop": [
+    880,
+    296,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "tables",
+    "small sans"
+   ],
+   "origin": "historical test view doclaynet-18a6527431802b2c"
+  },
+  {
+   "trial": 63,
+   "question": "Q4",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "colour-text-light-dark-blue",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    138,
+    80,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "white/black/blue backgrounds"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 64,
+   "question": "Q1",
+   "pair": [
+    "ft-safmn-codescan-epoch-85",
+    "safmn"
+   ],
+   "sample": "web-rfc-home-banner",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "safmn",
+   "crop": [
+    240,
+    224,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "dark banner",
+    "white large text",
+    "links"
+   ],
+   "origin": "Mac validation 2026-10-15_18-25-36 frame 370"
+  },
+  {
+   "trial": 65,
+   "question": "Q1",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "imdn"
+   ],
+   "sample": "cjk-markdown-dense",
+   "left": "ft-imdn-codescan-epoch-85",
+   "right": "imdn",
+   "crop": [
+    368,
+    368,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "CJK",
+    "dense",
+    "headings"
+   ],
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 2880"
+  },
+  {
+   "trial": 66,
+   "question": "Q3",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "bilinear"
+   ],
+   "sample": "cjk-markdown-dense",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "bilinear",
+   "crop": [
+    368,
+    368,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "CJK",
+    "dense",
+    "headings"
+   ],
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 2880"
+  },
+  {
+   "trial": 67,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-imdn-codescan-epoch-85"
+   ],
+   "sample": "font-sans-medium",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    306,
+    324,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "13–24 px",
+    "sans"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-sans"
+  },
+  {
+   "trial": 68,
+   "question": "Q4",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "pdf-photo-text",
+   "left": "ft-imdn-codescan-epoch-85",
+   "right": "ft-safmn-codescan-epoch-85",
+   "crop": [
+    674,
+    728,
+    800,
+    560
+   ],
+   "category": "image",
+   "tags": [
+    "photo",
+    "serif columns"
+   ],
+   "origin": "historical test view doclaynet-a832ddaa54c4c5a3"
+  },
+  {
+   "trial": 69,
+   "question": "Q1",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "edsr"
+   ],
+   "sample": "web-plain-serif",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "edsr",
+   "crop": [
+    496,
+    296,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "small serif"
+   ],
+   "origin": "historical test view web-test-01"
+  },
+  {
+   "trial": 70,
+   "question": "Q5",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "original"
+   ],
+   "sample": "terminal-synthetic-dark",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "original",
+   "crop": [
+    624,
+    296,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "dark",
+    "mono",
+    "status colours"
+   ],
+   "origin": "Mac validation 2026-10-15_18-05-44 frame 250"
+  },
+  {
+   "trial": 71,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "cjk-medium",
+   "left": "ft-quicksrnet-codescan-epoch-100",
+   "right": "quicksrnet-torch",
+   "crop": [
+    368,
+    554,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "16–24 px",
+    "CJK",
+    "coloured"
+   ],
+   "origin": "blind_ab_synthetic.cjk-small-ladder"
+  },
+  {
+   "trial": 72,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "ui-app-icon-grid",
+   "left": "ft-rt4ksr-codescan-epoch-95",
+   "right": "rt4ksr",
+   "crop": [
+    624,
+    584,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "colour icons",
+    "small labels"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 120"
+  },
+  {
+   "trial": 73,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-imdn-codescan-epoch-85"
+   ],
+   "sample": "colour-text-red-green-yellow-grey",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    1186,
+    698,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "red/green/yellow/grey backgrounds",
+    "low contrast"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 74,
+   "question": "Q2",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "sharpen"
+   ],
+   "sample": "cjk-medium",
+   "left": "sharpen",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    368,
+    554,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "16–24 px",
+    "CJK",
+    "coloured"
+   ],
+   "origin": "blind_ab_synthetic.cjk-small-ladder"
+  },
+  {
+   "trial": 75,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "pdf-finance-table-bars",
+   "left": "ft-quicksrnet-codescan-epoch-100",
+   "right": "quicksrnet-torch",
+   "crop": [
+    624,
+    368,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "table",
+    "bar chart",
+    "colour"
+   ],
+   "origin": "historical test view doclaynet-2271fdca260e8f64"
+  },
+  {
+   "trial": 76,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "spec-rfc-text",
+   "left": "ft-rt4ksr-codescan-epoch-95",
+   "right": "rt4ksr",
+   "crop": [
+    496,
+    440,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "RFC prose",
+    "links",
+    "TOC"
+   ],
+   "origin": "Mac validation 2026-10-15_18-25-36 frame 1390"
+  },
+  {
+   "trial": 77,
+   "question": "Q2",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "sharpen"
+   ],
+   "sample": "colour-text-light-dark-blue",
+   "left": "sharpen",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    138,
+    80,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "white/black/blue backgrounds"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 78,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "report-outperform-charts",
+   "left": "plainusr",
+   "right": "ft-plainusr-codescan-epoch-30",
+   "crop": [
+    880,
+    224,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "huge headline",
+    "coloured bars"
+   ],
+   "origin": "historical test view doclaynet-0e83a04a6b4eaece"
+  },
+  {
+   "trial": 79,
+   "question": "Q1",
+   "pair": [
+    "ft-safmn-codescan-epoch-85",
+    "safmn"
+   ],
+   "sample": "colour-text-red-green-yellow-grey",
+   "left": "safmn",
+   "right": "ft-safmn-codescan-epoch-85",
+   "crop": [
+    1186,
+    698,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "red/green/yellow/grey backgrounds",
+    "low contrast"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 80,
+   "question": "Q3",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "bilinear"
+   ],
+   "sample": "web-course-sidebar-green",
+   "left": "bilinear",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    240,
+    368,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "green UI",
+    "sidebar",
+    "links"
+   ],
+   "origin": "Mac validation 2026-10-15_17-54-06 frame 1790"
+  },
+  {
+   "trial": 81,
+   "question": "Q1",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "edsr"
+   ],
+   "sample": "codescan-b9267505",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "edsr",
+   "crop": [
+    132,
+    76,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "CodeSCAN test",
+    "Rust"
+   ],
+   "origin": "CodeSCAN test b926750563b48c611f335794"
+  },
+  {
+   "trial": 82,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "dashboard-dark-headline",
+   "left": "ft-quicksrnet-codescan-epoch-100",
+   "right": "quicksrnet-torch",
+   "crop": [
+    624,
+    152,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "dark UI",
+    "large text",
+    "chart"
+   ],
+   "origin": "Mac validation 2026-10-15_18-03-53 frame 310"
+  },
+  {
+   "trial": 83,
+   "question": "Q5",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "original"
+   ],
+   "sample": "cjk-small",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "original",
+   "crop": [
+    290,
+    8,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "10–14 px",
+    "CJK"
+   ],
+   "origin": "blind_ab_synthetic.cjk-small-ladder"
+  },
+  {
+   "trial": 84,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "codescan-78e04244",
+   "left": "plainusr",
+   "right": "ft-plainusr-codescan-epoch-30",
+   "crop": [
+    184,
+    270,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "CodeSCAN test",
+    "Shell"
+   ],
+   "origin": "CodeSCAN test 78e04244710e1863708280d6"
+  },
+  {
+   "trial": 85,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "colour-text-light-dark-blue",
+   "left": "quicksrnet-torch",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    138,
+    80,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "white/black/blue backgrounds"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 86,
+   "question": "Q1",
+   "pair": [
+    "ft-efrlfn-codescan-epoch-100",
+    "efrlfn"
+   ],
+   "sample": "markdown-spec-doc",
+   "left": "efrlfn",
+   "right": "ft-efrlfn-codescan-epoch-100",
+   "crop": [
+    1008,
+    224,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "markdown",
+    "headings",
+    "inline code"
+   ],
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 1520"
+  },
+  {
+   "trial": 87,
+   "question": "Q1",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "imdn"
+   ],
+   "sample": "ui-settings-dialog",
+   "left": "imdn",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    522,
+    238,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "toggles",
+    "tabs",
+    "11–13 px",
+    "low-contrast hint"
+   ],
+   "origin": "blind_ab_synthetic.ui-settings-dialog"
+  },
+  {
+   "trial": 88,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-imdn-codescan-epoch-85"
+   ],
+   "sample": "web-chinese-video-thumbnails",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    1520,
+    224,
+    800,
+    560
+   ],
+   "category": "image",
+   "tags": [
+    "CJK",
+    "thumbnails",
+    "colour"
+   ],
+   "origin": "Mac validation 2026-10-15_17-54-06 frame 1060"
+  },
+  {
+   "trial": 89,
+   "question": "Q3",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "bilinear"
+   ],
+   "sample": "colour-text-red-green-yellow-grey",
+   "left": "bilinear",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    1186,
+    698,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "red/green/yellow/grey backgrounds",
+    "low contrast"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 90,
+   "question": "Q2",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "sharpen"
+   ],
+   "sample": "web-rfc-home-banner",
+   "left": "ft-quicksrnet-codescan-epoch-100",
+   "right": "sharpen",
+   "crop": [
+    240,
+    224,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "dark banner",
+    "white large text",
+    "links"
+   ],
+   "origin": "Mac validation 2026-10-15_18-25-36 frame 370"
+  },
+  {
+   "trial": 91,
+   "question": "Q4",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "cjk-small",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    290,
+    8,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "10–14 px",
+    "CJK"
+   ],
+   "origin": "blind_ab_synthetic.cjk-small-ladder"
+  },
+  {
+   "trial": 92,
+   "question": "control",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "ft-rt4ksr-codescan-epoch-95"
+   ],
+   "sample": "pdf-chemistry",
+   "left": "ft-rt4ksr-codescan-epoch-95",
+   "right": "ft-rt4ksr-codescan-epoch-95",
+   "crop": [
+    674,
+    296,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "line drawings",
+    "tiny labels"
+   ],
+   "origin": "historical test view doclaynet-51d5cfc7aefaa079"
+  },
+  {
+   "trial": 93,
+   "question": "control",
+   "pair": [
+    "efrlfn",
+    "efrlfn"
+   ],
+   "sample": "terminal-yellow-sparse",
+   "left": "efrlfn",
+   "right": "efrlfn",
+   "crop": [
+    368,
+    80,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "mono"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 390"
+  },
+  {
+   "trial": 94,
+   "question": "Q4",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "font-mono-dark-medium",
+   "left": "ft-imdn-codescan-epoch-85",
+   "right": "ft-safmn-codescan-epoch-85",
+   "crop": [
+    306,
+    324,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "13–24 px",
+    "mono",
+    "dark"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-mono-dark"
+  },
+  {
+   "trial": 95,
+   "question": "Q5",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "original"
+   ],
+   "sample": "slide-gradient",
+   "left": "original",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    138,
+    152,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "slide",
+    "large text",
+    "gradient",
+    "bars"
+   ],
+   "origin": "blind_ab_synthetic.slide-gradient"
+  },
+  {
+   "trial": 96,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "terminal-yellow-sparse",
+   "left": "ft-plainusr-codescan-epoch-30",
+   "right": "plainusr",
+   "crop": [
+    368,
+    80,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "mono"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 390"
+  },
+  {
+   "trial": 97,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "cjk-small",
+   "left": "plainusr",
+   "right": "ft-plainusr-codescan-epoch-30",
+   "crop": [
+    290,
+    8,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "10–14 px",
+    "CJK"
+   ],
+   "origin": "blind_ab_synthetic.cjk-small-ladder"
+  },
+  {
+   "trial": 98,
+   "question": "control",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "ft-plainusr-codescan-epoch-30"
+   ],
+   "sample": "pdf-portrait-text",
+   "left": "ft-plainusr-codescan-epoch-30",
+   "right": "ft-plainusr-codescan-epoch-30",
+   "crop": [
+    828,
+    368,
+    800,
+    560
+   ],
+   "category": "image",
+   "tags": [
+    "portrait photo",
+    "serif text"
+   ],
+   "origin": "historical test view doclaynet-408759e9f992439d"
+  },
+  {
+   "trial": 99,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "pdf-math",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "ft-safmn-codescan-epoch-85",
+   "crop": [
+    1008,
+    440,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "formulas",
+    "subscripts"
+   ],
+   "origin": "historical test view doclaynet-ef54dd916a2023fc"
+  },
+  {
+   "trial": 100,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "pdf-math",
+   "left": "quicksrnet-torch",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    1008,
+    440,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "formulas",
+    "subscripts"
+   ],
+   "origin": "historical test view doclaynet-ef54dd916a2023fc"
+  },
+  {
+   "trial": 101,
+   "question": "Q1",
+   "pair": [
+    "ft-efrlfn-codescan-epoch-100",
+    "efrlfn"
+   ],
+   "sample": "finder-over-ide",
+   "left": "ft-efrlfn-codescan-epoch-100",
+   "right": "efrlfn",
+   "crop": [
+    752,
+    80,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "icons",
+    "list view"
+   ],
+   "origin": "Mac validation 2026-10-15_18-13-40 frame 150"
+  },
+  {
+   "trial": 102,
+   "question": "Q1",
+   "pair": [
+    "ft-efrlfn-codescan-epoch-100",
+    "efrlfn"
+   ],
+   "sample": "pdf-patent-dense",
+   "left": "efrlfn",
+   "right": "ft-efrlfn-codescan-epoch-100",
+   "crop": [
+    752,
+    368,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "tiny font",
+    "barcode"
+   ],
+   "origin": "historical test view doclaynet-b2f57341933f327c"
+  },
+  {
+   "trial": 103,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "colour-text-red-green-yellow-grey",
+   "left": "rt4ksr",
+   "right": "ft-rt4ksr-codescan-epoch-95",
+   "crop": [
+    1186,
+    698,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "red/green/yellow/grey backgrounds",
+    "low contrast"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 104,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "pdf-portrait-text",
+   "left": "rt4ksr",
+   "right": "ft-rt4ksr-codescan-epoch-95",
+   "crop": [
+    828,
+    368,
+    800,
+    560
+   ],
+   "category": "image",
+   "tags": [
+    "portrait photo",
+    "serif text"
+   ],
+   "origin": "historical test view doclaynet-408759e9f992439d"
+  },
+  {
+   "trial": 105,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "terminal-synthetic-dark",
+   "left": "quicksrnet-torch",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    624,
+    296,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "dark",
+    "mono",
+    "status colours"
+   ],
+   "origin": "Mac validation 2026-10-15_18-05-44 frame 250"
+  },
+  {
+   "trial": 106,
+   "question": "Q3",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "bilinear"
+   ],
+   "sample": "terminal-yellow-sparse",
+   "left": "ft-quicksrnet-codescan-epoch-100",
+   "right": "bilinear",
+   "crop": [
+    368,
+    80,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "mono"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 390"
+  },
+  {
+   "trial": 107,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "cjk-small",
+   "left": "ft-rt4ksr-codescan-epoch-95",
+   "right": "rt4ksr",
+   "crop": [
+    290,
+    8,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "10–14 px",
+    "CJK"
+   ],
+   "origin": "blind_ab_synthetic.cjk-small-ladder"
+  },
+  {
+   "trial": 108,
+   "question": "Q3",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "bilinear"
+   ],
+   "sample": "web-course-selection",
+   "left": "ft-quicksrnet-codescan-epoch-100",
+   "right": "bilinear",
+   "crop": [
+    752,
+    368,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "blue selection",
+    "links"
+   ],
+   "origin": "Mac validation 2026-10-15_17-54-06 frame 1570"
+  },
+  {
+   "trial": 109,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "terminal-synthetic-dark",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    624,
+    296,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "dark",
+    "mono",
+    "status colours"
+   ],
+   "origin": "Mac validation 2026-10-15_18-05-44 frame 250"
+  },
+  {
+   "trial": 110,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "code-dark-dense",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "ft-safmn-codescan-epoch-85",
+   "crop": [
+    240,
+    152,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "dark theme",
+    "tiny mono",
+    "syntax colours"
+   ],
+   "origin": "historical test view code-test-00"
+  },
+  {
+   "trial": 111,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "font-sans-small",
+   "left": "quicksrnet-torch",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    306,
+    0,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "8–14 px",
+    "sans",
+    "black on white"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-sans"
+  },
+  {
+   "trial": 112,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "ide-light-python",
+   "left": "rt4ksr",
+   "right": "ft-rt4ksr-codescan-epoch-95",
+   "crop": [
+    240,
+    296,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "light IDE",
+    "small mono"
+   ],
+   "origin": "Mac validation 2026-10-15_18-09-37 frame 450"
+  },
+  {
+   "trial": 113,
+   "question": "Q1",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "edsr"
+   ],
+   "sample": "cjk-medium",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "edsr",
+   "crop": [
+    368,
+    554,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "16–24 px",
+    "CJK",
+    "coloured"
+   ],
+   "origin": "blind_ab_synthetic.cjk-small-ladder"
+  },
+  {
+   "trial": 114,
+   "question": "Q4",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "web-chinese-table",
+   "left": "ft-imdn-codescan-epoch-85",
+   "right": "ft-safmn-codescan-epoch-85",
+   "crop": [
+    496,
+    584,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "CJK",
+    "table"
+   ],
+   "origin": "Mac validation 2026-10-15_17-44-40 frame 280"
+  },
+  {
+   "trial": 115,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "pdf-scatter-large-axis",
+   "left": "rt4ksr",
+   "right": "ft-rt4ksr-codescan-epoch-95",
+   "crop": [
+    880,
+    296,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "large font",
+    "coloured markers"
+   ],
+   "origin": "historical test view doclaynet-d18878f0fcd599cc"
+  },
+  {
+   "trial": 116,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "terminal-yellow-dense-log",
+   "left": "plainusr",
+   "right": "ft-plainusr-codescan-epoch-30",
+   "crop": [
+    496,
+    296,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "dense log"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 2460"
+  },
+  {
+   "trial": 117,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "colour-text-light-dark-blue",
+   "left": "ft-rt4ksr-codescan-epoch-95",
+   "right": "rt4ksr",
+   "crop": [
+    138,
+    80,
+    800,
+    560
+   ],
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "white/black/blue backgrounds"
+   ],
+   "origin": "blind_ab_synthetic.colour-text-matrix"
+  },
+  {
+   "trial": 118,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "font-sans-small",
+   "left": "ft-rt4ksr-codescan-epoch-95",
+   "right": "rt4ksr",
+   "crop": [
+    306,
+    0,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "8–14 px",
+    "sans",
+    "black on white"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-sans"
+  },
+  {
+   "trial": 119,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "terminal-yellow-sparse",
+   "left": "rt4ksr",
+   "right": "ft-rt4ksr-codescan-epoch-95",
+   "crop": [
+    368,
+    80,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "mono"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 390"
+  },
+  {
+   "trial": 120,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "spec-rfc-text",
+   "left": "plainusr",
+   "right": "ft-plainusr-codescan-epoch-30",
+   "crop": [
+    496,
+    440,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "RFC prose",
+    "links",
+    "TOC"
+   ],
+   "origin": "Mac validation 2026-10-15_18-25-36 frame 1390"
+  },
+  {
+   "trial": 121,
+   "question": "Q2",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "sharpen"
+   ],
+   "sample": "pdf-viewer-paper-charts",
+   "left": "sharpen",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    1264,
+    224,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "PDF viewer",
+    "plots",
+    "tiny text"
+   ],
+   "origin": "Mac validation 2026-10-15_18-20-32 frame 1250"
+  },
+  {
+   "trial": 122,
+   "question": "control",
+   "pair": [
+    "imdn",
+    "imdn"
+   ],
+   "sample": "font-serif-small",
+   "left": "imdn",
+   "right": "imdn",
+   "crop": [
+    306,
+    0,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "9–16 px",
+    "serif",
+    "cream"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-serif"
+  },
+  {
+   "trial": 123,
+   "question": "Q1",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "edsr"
+   ],
+   "sample": "pdf-chemistry",
+   "left": "ft-edsr-codescan-epoch-25",
+   "right": "edsr",
+   "crop": [
+    674,
+    296,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "line drawings",
+    "tiny labels"
+   ],
+   "origin": "historical test view doclaynet-51d5cfc7aefaa079"
+  },
+  {
+   "trial": 124,
+   "question": "Q1",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "imdn"
+   ],
+   "sample": "pdf-yellow-highlight",
+   "left": "imdn",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    880,
+    584,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "highlight",
+    "bold"
+   ],
+   "origin": "historical test view doclaynet-897f11637447c85d"
+  },
+  {
+   "trial": 125,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "pdf-large-serif-title",
+   "left": "plainusr",
+   "right": "ft-plainusr-codescan-epoch-30",
+   "crop": [
+    880,
+    368,
+    800,
+    560
+   ],
+   "category": "pdf",
+   "tags": [
+    "large serif"
+   ],
+   "origin": "historical test view doclaynet-477a76933cd1bf27"
+  },
+  {
+   "trial": 126,
+   "question": "Q1",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "quicksrnet-torch"
+   ],
+   "sample": "report-outperform-charts",
+   "left": "ft-quicksrnet-codescan-epoch-100",
+   "right": "quicksrnet-torch",
+   "crop": [
+    880,
+    224,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "huge headline",
+    "coloured bars"
+   ],
+   "origin": "historical test view doclaynet-0e83a04a6b4eaece"
+  },
+  {
+   "trial": 127,
+   "question": "Q1",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "edsr"
+   ],
+   "sample": "spreadsheet-grid",
+   "left": "edsr",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    752,
+    368,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "spreadsheet",
+    "11 px numbers",
+    "red negatives",
+    "gridlines"
+   ],
+   "origin": "blind_ab_synthetic.spreadsheet-grid"
+  },
+  {
+   "trial": 128,
+   "question": "Q4",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "pdf-scatter-large-axis",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    880,
+    296,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "large font",
+    "coloured markers"
+   ],
+   "origin": "historical test view doclaynet-d18878f0fcd599cc"
+  },
+  {
+   "trial": 129,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "report-outperform-charts",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    880,
+    224,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "huge headline",
+    "coloured bars"
+   ],
+   "origin": "historical test view doclaynet-0e83a04a6b4eaece"
+  },
+  {
+   "trial": 130,
+   "question": "Q1",
+   "pair": [
+    "ft-efrlfn-codescan-epoch-100",
+    "efrlfn"
+   ],
+   "sample": "cjk-small",
+   "left": "efrlfn",
+   "right": "ft-efrlfn-codescan-epoch-100",
+   "crop": [
+    290,
+    8,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "10–14 px",
+    "CJK"
+   ],
+   "origin": "blind_ab_synthetic.cjk-small-ladder"
+  },
+  {
+   "trial": 131,
+   "question": "Q1",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "imdn"
+   ],
+   "sample": "table-numbers",
+   "left": "imdn",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    624,
+    152,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "numeric table"
+   ],
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 2520"
+  },
+  {
+   "trial": 132,
+   "question": "Q1",
+   "pair": [
+    "ft-rt4ksr-codescan-epoch-95",
+    "rt4ksr"
+   ],
+   "sample": "terminal-yellow-dense-log",
+   "left": "ft-rt4ksr-codescan-epoch-95",
+   "right": "rt4ksr",
+   "crop": [
+    496,
+    296,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "dense log"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 2460"
+  },
+  {
+   "trial": 133,
+   "question": "Q3",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "bilinear"
+   ],
+   "sample": "spreadsheet-grid",
+   "left": "bilinear",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    752,
+    368,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "spreadsheet",
+    "11 px numbers",
+    "red negatives",
+    "gridlines"
+   ],
+   "origin": "blind_ab_synthetic.spreadsheet-grid"
+  },
+  {
+   "trial": 134,
+   "question": "Q1",
+   "pair": [
+    "ft-safmn-codescan-epoch-85",
+    "safmn"
+   ],
+   "sample": "pdf-plot-text",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "safmn",
+   "crop": [
+    444,
+    152,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "line plot",
+    "small labels"
+   ],
+   "origin": "historical test view doclaynet-930c92b66cdbb359"
+  },
+  {
+   "trial": 135,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-imdn-codescan-epoch-85"
+   ],
+   "sample": "markdown-spec-doc",
+   "left": "ft-imdn-codescan-epoch-85",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    1008,
+    224,
+    800,
+    560
+   ],
+   "category": "spec",
+   "tags": [
+    "markdown",
+    "headings",
+    "inline code"
+   ],
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 1520"
+  },
+  {
+   "trial": 136,
+   "question": "Q1",
+   "pair": [
+    "ft-efrlfn-codescan-epoch-100",
+    "efrlfn"
+   ],
+   "sample": "web-course-sidebar-green",
+   "left": "efrlfn",
+   "right": "ft-efrlfn-codescan-epoch-100",
+   "crop": [
+    240,
+    368,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "green UI",
+    "sidebar",
+    "links"
+   ],
+   "origin": "Mac validation 2026-10-15_17-54-06 frame 1790"
+  },
+  {
+   "trial": 137,
+   "question": "Q4",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "dashboard-dark-headline",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    624,
+    152,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "dark UI",
+    "large text",
+    "chart"
+   ],
+   "origin": "Mac validation 2026-10-15_18-03-53 frame 310"
+  },
+  {
+   "trial": 138,
+   "question": "control",
+   "pair": [
+    "ft-safmn-codescan-epoch-85",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "web-course-selection",
+   "left": "ft-safmn-codescan-epoch-85",
+   "right": "ft-safmn-codescan-epoch-85",
+   "crop": [
+    752,
+    368,
+    800,
+    560
+   ],
+   "category": "web",
+   "tags": [
+    "blue selection",
+    "links"
+   ],
+   "origin": "Mac validation 2026-10-15_17-54-06 frame 1570"
+  },
+  {
+   "trial": 139,
+   "question": "Q4",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "ft-safmn-codescan-epoch-85"
+   ],
+   "sample": "cjk-medium",
+   "left": "ft-imdn-codescan-epoch-85",
+   "right": "ft-safmn-codescan-epoch-85",
+   "crop": [
+    368,
+    554,
+    800,
+    560
+   ],
+   "category": "cjk",
+   "tags": [
+    "16–24 px",
+    "CJK",
+    "coloured"
+   ],
+   "origin": "blind_ab_synthetic.cjk-small-ladder"
+  },
+  {
+   "trial": 140,
+   "question": "Q1",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "imdn"
+   ],
+   "sample": "web-chinese-video-thumbnails",
+   "left": "imdn",
+   "right": "ft-imdn-codescan-epoch-85",
+   "crop": [
+    1520,
+    224,
+    800,
+    560
+   ],
+   "category": "image",
+   "tags": [
+    "CJK",
+    "thumbnails",
+    "colour"
+   ],
+   "origin": "Mac validation 2026-10-15_17-54-06 frame 1060"
+  },
+  {
+   "trial": 141,
+   "question": "Q1",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "imdn"
+   ],
+   "sample": "font-mono-dark-small",
+   "left": "ft-imdn-codescan-epoch-85",
+   "right": "imdn",
+   "crop": [
+    306,
+    0,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "8–14 px",
+    "mono",
+    "dark",
+    "colours"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-mono-dark"
+  },
+  {
+   "trial": 142,
+   "question": "Q1",
+   "pair": [
+    "ft-safmn-codescan-epoch-85",
+    "safmn"
+   ],
+   "sample": "terminal-yellow-sparse",
+   "left": "safmn",
+   "right": "ft-safmn-codescan-epoch-85",
+   "crop": [
+    368,
+    80,
+    800,
+    560
+   ],
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "mono"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 390"
+  },
+  {
+   "trial": 143,
+   "question": "Q1",
+   "pair": [
+    "ft-plainusr-codescan-epoch-30",
+    "plainusr"
+   ],
+   "sample": "font-mono-dark-medium",
+   "left": "ft-plainusr-codescan-epoch-30",
+   "right": "plainusr",
+   "crop": [
+    306,
+    324,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "13–24 px",
+    "mono",
+    "dark"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-mono-dark"
+  },
+  {
+   "trial": 144,
+   "question": "Q3",
+   "pair": [
+    "ft-quicksrnet-codescan-epoch-100",
+    "bilinear"
+   ],
+   "sample": "codescan-b9267505",
+   "left": "bilinear",
+   "right": "ft-quicksrnet-codescan-epoch-100",
+   "crop": [
+    224,
+    410,
+    800,
+    560
+   ],
+   "category": "code",
+   "tags": [
+    "CodeSCAN test",
+    "Rust"
+   ],
+   "origin": "CodeSCAN test b926750563b48c611f335794"
+  },
+  {
+   "trial": 145,
+   "question": "Q5",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "original"
+   ],
+   "sample": "font-serif-medium",
+   "left": "original",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    306,
+    368,
+    800,
+    560
+   ],
+   "category": "font-size",
+   "tags": [
+    "14–28 px",
+    "serif"
+   ],
+   "origin": "blind_ab_synthetic.font-ladder-serif"
+  },
+  {
+   "trial": 146,
+   "question": "Q5",
+   "pair": [
+    "ft-edsr-codescan-epoch-25",
+    "original"
+   ],
+   "sample": "ui-app-icon-grid",
+   "left": "original",
+   "right": "ft-edsr-codescan-epoch-25",
+   "crop": [
+    624,
+    584,
+    800,
+    560
+   ],
+   "category": "ui",
+   "tags": [
+    "colour icons",
+    "small labels"
+   ],
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 120"
+  },
+  {
+   "trial": 147,
+   "question": "Q1",
+   "pair": [
+    "ft-safmn-codescan-epoch-85",
+    "safmn"
+   ],
+   "sample": "pdf-portrait-text",
+   "left": "safmn",
+   "right": "ft-safmn-codescan-epoch-85",
+   "crop": [
+    828,
+    368,
+    800,
+    560
+   ],
+   "category": "image",
+   "tags": [
+    "portrait photo",
+    "serif text"
+   ],
+   "origin": "historical test view doclaynet-408759e9f992439d"
+  },
+  {
+   "trial": 148,
+   "question": "Q1",
+   "pair": [
+    "ft-imdn-codescan-epoch-85",
+    "imdn"
+   ],
+   "sample": "slide-gradient",
+   "left": "ft-imdn-codescan-epoch-85",
+   "right": "imdn",
+   "crop": [
+    138,
+    152,
+    800,
+    560
+   ],
+   "category": "chart",
+   "tags": [
+    "slide",
+    "large text",
+    "gradient",
+    "bars"
+   ],
+   "origin": "blind_ab_synthetic.slide-gradient"
+  }
+ ]
+}

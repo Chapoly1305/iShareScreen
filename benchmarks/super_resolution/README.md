@@ -24,6 +24,21 @@ and training curves remain supplementary validation evidence. See the results re
 - `edsr_cuda/`: optional GPU-resident NVDEC/EDSR build, validation and timing
   tools; see its [scope and retained measurements](../../docs/analysis/edsr-cuda/README.md).
 - `validation_baselines.py` and related modules: codec and quality evaluation.
+- `blind_ab.py`, `blind_ab_scenes.json`, `blind_ab_synthetic.py`: single-blind
+  pairwise preference test (quality only). 50 visually chosen scenes in 11
+  categories (PDF, spec/spreadsheet, code, terminal, web, UI, images, charts/
+  slides, synthetic font-size ladders, coloured/low-contrast text, CJK) plus 3
+  CodeSCAN test frames, re-encoded with the exact CodeSCAN test command
+  (720p / 600 Kbps / 4:2:0, frame 45), upscaled ×2 and cropped to 800×560
+  shown 1:1. `DESIGN` holds one block per question (fine-tuned vs pretrained,
+  vs Bicubic+sharpen, vs bilinear, large models, vs the original), balanced
+  over categories, with identical-pair controls. Voting is ←/↓/→; methods and
+  originals are revealed after the last vote and results are saved to
+  [results/evidence/human-preference/](../../results/evidence/human-preference/README.md).
+  `prepare --out DIR`, `serve DIR`, `report DIR [--save]`. For other raters,
+  `export-kit DIR --out kit.zip` packs the trial images with the stdlib-only
+  `blind_ab_kit.py` (no KEY, originals or method names; START.bat on Windows);
+  their `blind-test-result-*.json` is scored with `ingest DIR FILE`.
 - `text_corpus/`, `low_bandwidth_e2e/`, `mac_readability/`: retained research
   tooling, including historical approaches not used in the final presentation.
 

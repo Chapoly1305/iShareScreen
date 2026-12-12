@@ -1,0 +1,782 @@
+{
+ "schema": "isharescreen_blind_ab_scenes_v1",
+ "created": "2026-12-11",
+ "note": "Visually chosen scenes. Real ones are 1920x1080 originals; synthetic ones are rendered by blind_ab_synthetic.py (pixel_sha256 pins the render; fonts from the system). Every scene is re-encoded with the CodeSCAN test protocol (720p/600 Kbps/4:2:0 libx265, frame 45). center = crop centre as a fraction of the frame. Mac frames are development-validation material and historical views were evaluated before: nothing here selects checkpoints.",
+ "codescan_test_samples": 3,
+ "scenes": [
+  {
+   "id": "pdf-prose-heading",
+   "category": "pdf",
+   "tags": [
+    "blue heading",
+    "sans prose"
+   ],
+   "hr": "datasets/test/views/doclaynet-e6ea3087306101df/hr.png",
+   "hr_sha256": "509fec056d15d73c8118c28c00aeabfc919abfbb40b5d559813b525c831e1e74",
+   "origin": "historical test view doclaynet-e6ea3087306101df",
+   "center": [
+    0.33,
+    0.6
+   ]
+  },
+  {
+   "id": "pdf-photo-text",
+   "category": "image",
+   "tags": [
+    "photo",
+    "serif columns"
+   ],
+   "hr": "datasets/test/views/doclaynet-a832ddaa54c4c5a3/hr.png",
+   "hr_sha256": "cb51e668255ac95b11e9fdbde7996f6d63a7178c73bcc42fac61cc496a181aa4",
+   "origin": "historical test view doclaynet-a832ddaa54c4c5a3",
+   "center": [
+    0.42,
+    0.7
+   ]
+  },
+  {
+   "id": "pdf-dense-two-column",
+   "category": "pdf",
+   "tags": [
+    "tiny font",
+    "dense"
+   ],
+   "hr": "datasets/test/views/doclaynet-bc12b6e7ba5af68f/hr.png",
+   "hr_sha256": "86a5b21f4bb6cbd6e50d6aa3295a3c4457be2cfec177dbcb1a0068d6fb1f18dd",
+   "origin": "historical test view doclaynet-bc12b6e7ba5af68f",
+   "center": [
+    0.55,
+    0.55
+   ]
+  },
+  {
+   "id": "pdf-math",
+   "category": "pdf",
+   "tags": [
+    "formulas",
+    "subscripts"
+   ],
+   "hr": "datasets/test/views/doclaynet-ef54dd916a2023fc/hr.png",
+   "hr_sha256": "0260808a9ea0e8dcce194d997b1a128e0e09a376f09bfa030fe5ff03cefd5e3c",
+   "origin": "historical test view doclaynet-ef54dd916a2023fc",
+   "center": [
+    0.55,
+    0.5
+   ]
+  },
+  {
+   "id": "pdf-plot-text",
+   "category": "chart",
+   "tags": [
+    "line plot",
+    "small labels"
+   ],
+   "hr": "datasets/test/views/doclaynet-930c92b66cdbb359/hr.png",
+   "hr_sha256": "3f428a3e5ab9e79af63f3d04e27a933c92abc874b9a49422f62fd4ddd0ab2cba",
+   "origin": "historical test view doclaynet-930c92b66cdbb359",
+   "center": [
+    0.33,
+    0.3
+   ]
+  },
+  {
+   "id": "pdf-finance-table-bars",
+   "category": "chart",
+   "tags": [
+    "table",
+    "bar chart",
+    "colour"
+   ],
+   "hr": "datasets/test/views/doclaynet-2271fdca260e8f64/hr.png",
+   "hr_sha256": "671bb4bf8e76715e7eabb1f4fe9e687263996ec5683f7e2b54d511e07895ae16",
+   "origin": "historical test view doclaynet-2271fdca260e8f64",
+   "center": [
+    0.4,
+    0.45
+   ]
+  },
+  {
+   "id": "pdf-scatter-large-axis",
+   "category": "chart",
+   "tags": [
+    "large font",
+    "coloured markers"
+   ],
+   "hr": "datasets/test/views/doclaynet-d18878f0fcd599cc/hr.png",
+   "hr_sha256": "a2580c8629de5a55485ac8b2629fe1d34b4175f74599771b3f043e7578c9c095",
+   "origin": "historical test view doclaynet-d18878f0fcd599cc",
+   "center": [
+    0.5,
+    0.4
+   ]
+  },
+  {
+   "id": "pdf-chemistry",
+   "category": "pdf",
+   "tags": [
+    "line drawings",
+    "tiny labels"
+   ],
+   "hr": "datasets/test/views/doclaynet-51d5cfc7aefaa079/hr.png",
+   "hr_sha256": "6968590e658f2faca7d8976bc07847bf9f76abf62477adb3f90d46ffbb250923",
+   "origin": "historical test view doclaynet-51d5cfc7aefaa079",
+   "center": [
+    0.42,
+    0.4
+   ]
+  },
+  {
+   "id": "magazine-photo-headline",
+   "category": "image",
+   "tags": [
+    "photo",
+    "large coloured headline"
+   ],
+   "hr": "datasets/test/views/doclaynet-fd5d640f9861c4c6/hr.png",
+   "hr_sha256": "926b331cb94b425c2faa4afbb4d8381e8a5b3caaf90c79cd0df98b41c7ed6c03",
+   "origin": "historical test view doclaynet-fd5d640f9861c4c6",
+   "center": [
+    0.6,
+    0.65
+   ]
+  },
+  {
+   "id": "pdf-portrait-text",
+   "category": "image",
+   "tags": [
+    "portrait photo",
+    "serif text"
+   ],
+   "hr": "datasets/test/views/doclaynet-408759e9f992439d/hr.png",
+   "hr_sha256": "eaaacd86f920b2b98f12329482e37e675712b00863c992b856b431815296647a",
+   "origin": "historical test view doclaynet-408759e9f992439d",
+   "center": [
+    0.48,
+    0.45
+   ]
+  },
+  {
+   "id": "pdf-yellow-highlight",
+   "category": "pdf",
+   "tags": [
+    "highlight",
+    "bold"
+   ],
+   "hr": "datasets/test/views/doclaynet-897f11637447c85d/hr.png",
+   "hr_sha256": "2d2ef4edc7e516a414128bf4484638de1f7a511a8ea562fcabcfccb4e34d5241",
+   "origin": "historical test view doclaynet-897f11637447c85d",
+   "center": [
+    0.5,
+    0.6
+   ]
+  },
+  {
+   "id": "pdf-large-serif-title",
+   "category": "pdf",
+   "tags": [
+    "large serif"
+   ],
+   "hr": "datasets/test/views/doclaynet-477a76933cd1bf27/hr.png",
+   "hr_sha256": "7b88b2723c01c3bfdb8b72410aec761b161f0e3cc92b4251a697b8674509d3d8",
+   "origin": "historical test view doclaynet-477a76933cd1bf27",
+   "center": [
+    0.5,
+    0.45
+   ]
+  },
+  {
+   "id": "spec-sheet-tables",
+   "category": "spec",
+   "tags": [
+    "tables",
+    "small sans"
+   ],
+   "hr": "datasets/test/views/doclaynet-18a6527431802b2c/hr.png",
+   "hr_sha256": "be2c26ed69f48a54c64e83f05da9aa7ac0b1de6fcc6f9c2765877b61a8517a55",
+   "origin": "historical test view doclaynet-18a6527431802b2c",
+   "center": [
+    0.5,
+    0.4
+   ]
+  },
+  {
+   "id": "report-outperform-charts",
+   "category": "chart",
+   "tags": [
+    "huge headline",
+    "coloured bars"
+   ],
+   "hr": "datasets/test/views/doclaynet-0e83a04a6b4eaece/hr.png",
+   "hr_sha256": "15009ca604f26e78a20e478af368bd2ad844783de3f21bb2e62b745b85a14d80",
+   "origin": "historical test view doclaynet-0e83a04a6b4eaece",
+   "center": [
+    0.5,
+    0.35
+   ]
+  },
+  {
+   "id": "pdf-patent-dense",
+   "category": "pdf",
+   "tags": [
+    "tiny font",
+    "barcode"
+   ],
+   "hr": "datasets/test/views/doclaynet-b2f57341933f327c/hr.png",
+   "hr_sha256": "7833c64d4d803d34455d460ff27dca312d854185a94596b39c744e0e8457ac8c",
+   "origin": "historical test view doclaynet-b2f57341933f327c",
+   "center": [
+    0.45,
+    0.45
+   ]
+  },
+  {
+   "id": "code-dark-dense",
+   "category": "code",
+   "tags": [
+    "dark theme",
+    "tiny mono",
+    "syntax colours"
+   ],
+   "hr": "datasets/test/views/code-test-00/hr.png",
+   "hr_sha256": "c2d4161689163b4c48a6481331578fccf0bf04f82e33be97040c2ad09d38aa2b",
+   "origin": "historical test view code-test-00",
+   "center": [
+    0.25,
+    0.3
+   ]
+  },
+  {
+   "id": "code-light-dense",
+   "category": "code",
+   "tags": [
+    "light theme",
+    "tiny mono"
+   ],
+   "hr": "datasets/test/views/code-test-01/hr.png",
+   "hr_sha256": "c821fd4367ba9ad795a97ed3d8ee0285f11195af9a2a8fffaef4001ecb103dae",
+   "origin": "historical test view code-test-01",
+   "center": [
+    0.3,
+    0.3
+   ]
+  },
+  {
+   "id": "web-plain-serif",
+   "category": "web",
+   "tags": [
+    "small serif"
+   ],
+   "hr": "datasets/test/views/web-test-01/hr.png",
+   "hr_sha256": "6d98fb47fcb0965c374b3e7f3c0cc7ddb7b5726404143e3087619e130cbf646c",
+   "origin": "historical test view web-test-01",
+   "center": [
+    0.35,
+    0.4
+   ]
+  },
+  {
+   "id": "web-chinese-table",
+   "category": "web",
+   "tags": [
+    "CJK",
+    "table"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-000/000280-hr.png",
+   "hr_sha256": "4ea883f08481a2ffd4812eabe8a87c752be42737f69bdc6dda0a47ad344e97c7",
+   "origin": "Mac validation 2026-10-15_17-44-40 frame 280",
+   "center": [
+    0.35,
+    0.6
+   ]
+  },
+  {
+   "id": "web-chinese-video-thumbnails",
+   "category": "image",
+   "tags": [
+    "CJK",
+    "thumbnails",
+    "colour"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-001/001060-hr.png",
+   "hr_sha256": "0d8d2f1094041462697935cd1560c646ed858698d75fc85f32c3ba8f39bb3472",
+   "origin": "Mac validation 2026-10-15_17-54-06 frame 1060",
+   "center": [
+    0.75,
+    0.35
+   ]
+  },
+  {
+   "id": "web-course-selection",
+   "category": "web",
+   "tags": [
+    "blue selection",
+    "links"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-001/001570-hr.png",
+   "hr_sha256": "ba6f41858ec1a4dab47b724637b7cc5e69f99fef1d0e899222b2619334407db4",
+   "origin": "Mac validation 2026-10-15_17-54-06 frame 1570",
+   "center": [
+    0.45,
+    0.45
+   ]
+  },
+  {
+   "id": "ide-dark-chinese-terminal",
+   "category": "code",
+   "tags": [
+    "dark IDE",
+    "CJK"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-002/000410-hr.png",
+   "hr_sha256": "e5c02e783dec7633ed7dce88993e4960def0a335dd4cba119b3cb8c7c38066fc",
+   "origin": "Mac validation 2026-10-15_17-54-52 frame 410",
+   "center": [
+    0.4,
+    0.55
+   ]
+  },
+  {
+   "id": "dashboard-dark-headline",
+   "category": "web",
+   "tags": [
+    "dark UI",
+    "large text",
+    "chart"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-003/000310-hr.png",
+   "hr_sha256": "c25e43435e3a4ebeb75f9c2417842bb2ba7124672be9f87402c7980b40b699e9",
+   "origin": "Mac validation 2026-10-15_18-03-53 frame 310",
+   "center": [
+    0.4,
+    0.3
+   ]
+  },
+  {
+   "id": "terminal-synthetic-dark",
+   "category": "terminal",
+   "tags": [
+    "dark",
+    "mono",
+    "status colours"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-005/000250-hr.png",
+   "hr_sha256": "b9e1fd0840aa53f7652733f3ab2972075f3231e06b0c6fb8a6f0d4a233d0b234",
+   "origin": "Mac validation 2026-10-15_18-05-44 frame 250",
+   "center": [
+    0.4,
+    0.4
+   ]
+  },
+  {
+   "id": "ide-light-python",
+   "category": "code",
+   "tags": [
+    "light IDE",
+    "small mono"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-007/000450-hr.png",
+   "hr_sha256": "495aff80878db4426fe8a46ca2ba4a4e350f8d1bb14ac4ad9dd1cd26f25015a1",
+   "origin": "Mac validation 2026-10-15_18-09-37 frame 450",
+   "center": [
+    0.25,
+    0.4
+   ]
+  },
+  {
+   "id": "finder-over-ide",
+   "category": "ui",
+   "tags": [
+    "icons",
+    "list view"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-010/000150-hr.png",
+   "hr_sha256": "ce4bbcbcd7e6d50535f7ab78e5c53085c912f4151ea0335378f78d748c718dc8",
+   "origin": "Mac validation 2026-10-15_18-13-40 frame 150",
+   "center": [
+    0.45,
+    0.25
+   ]
+  },
+  {
+   "id": "pdf-viewer-paper-charts",
+   "category": "pdf",
+   "tags": [
+    "PDF viewer",
+    "plots",
+    "tiny text"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-019/001250-hr.png",
+   "hr_sha256": "998d54ea7d1f9e55d6deb25e1e9b6ef4e7786765f67d08f4d6ff08c92ed16861",
+   "origin": "Mac validation 2026-10-15_18-20-32 frame 1250",
+   "center": [
+    0.65,
+    0.35
+   ]
+  },
+  {
+   "id": "markdown-spec-doc",
+   "category": "spec",
+   "tags": [
+    "markdown",
+    "headings",
+    "inline code"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-020/001520-hr.png",
+   "hr_sha256": "e1a1df81989da2191daaa67a52603d5e3fd386ca86b7df1a8d2ed7a2ae4db6a2",
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 1520",
+   "center": [
+    0.55,
+    0.35
+   ]
+  },
+  {
+   "id": "table-numbers",
+   "category": "spec",
+   "tags": [
+    "numeric table"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-020/002520-hr.png",
+   "hr_sha256": "6dd53449d48d7cbff04c86efc74276a33a64a8cbb48d90cd4d00246e07a64412",
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 2520",
+   "center": [
+    0.4,
+    0.3
+   ]
+  },
+  {
+   "id": "web-rfc-home-banner",
+   "category": "web",
+   "tags": [
+    "dark banner",
+    "white large text",
+    "links"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-022/000370-hr.png",
+   "hr_sha256": "17b708204f40178297fc59e69e16617557cee2aca5afe7cf668f363697a224f5",
+   "origin": "Mac validation 2026-10-15_18-25-36 frame 370",
+   "center": [
+    0.25,
+    0.35
+   ]
+  },
+  {
+   "id": "spec-rfc-text",
+   "category": "spec",
+   "tags": [
+    "RFC prose",
+    "links",
+    "TOC"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-022/001390-hr.png",
+   "hr_sha256": "180ffa40e3250d17e35c082ec55bc58adb5a02ba22e0915de7a695474bb224a9",
+   "origin": "Mac validation 2026-10-15_18-25-36 frame 1390",
+   "center": [
+    0.35,
+    0.5
+   ]
+  },
+  {
+   "id": "terminal-yellow-sparse",
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "mono"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-023/000390-hr.png",
+   "hr_sha256": "f70da581ed60f7df22bfea8ba0f0cb03a73ab217a95f69741e812c4ed220f971",
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 390",
+   "center": [
+    0.3,
+    0.25
+   ]
+  },
+  {
+   "id": "terminal-yellow-dense-log",
+   "category": "terminal",
+   "tags": [
+    "yellow background",
+    "dense log"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-023/002460-hr.png",
+   "hr_sha256": "65a8c97b6ea4e76a8d653679ec1ae60c500a8fdc6fefbeb665e9a60d18aea3d5",
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 2460",
+   "center": [
+    0.35,
+    0.4
+   ]
+  },
+  {
+   "id": "ui-browser-start-icons",
+   "category": "ui",
+   "tags": [
+    "colour icons",
+    "wallpaper",
+    "small labels"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-022/000120-hr.png",
+   "hr_sha256": "ce9f625ea2d224d2e202e031c6a4709ebf76d01debe25caf42460ad4821f3bd8",
+   "origin": "Mac validation 2026-10-15_18-25-36 frame 120",
+   "center": [
+    0.45,
+    0.3
+   ]
+  },
+  {
+   "id": "ui-app-icon-grid",
+   "category": "ui",
+   "tags": [
+    "colour icons",
+    "small labels"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-023/000120-hr.png",
+   "hr_sha256": "01e9a3b3c8d05e77e7f18a3f1e097deb9e7eff9aa212aa66f0219161bea79851",
+   "origin": "Mac validation 2026-10-15_18-26-43 frame 120",
+   "center": [
+    0.4,
+    0.6
+   ]
+  },
+  {
+   "id": "cjk-markdown-dense",
+   "category": "cjk",
+   "tags": [
+    "CJK",
+    "dense",
+    "headings"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-020/002880-hr.png",
+   "hr_sha256": "75af9ef69d440c28a9fd5f7907cfbfc2469f52deb09c5e7ed115c8675862a676",
+   "origin": "Mac validation 2026-10-15_18-21-29 frame 2880",
+   "center": [
+    0.3,
+    0.45
+   ]
+  },
+  {
+   "id": "web-course-sidebar-green",
+   "category": "web",
+   "tags": [
+    "green UI",
+    "sidebar",
+    "links"
+   ],
+   "hr": "datasets/validation/mac/frame_pairs/clip-001/001790-hr.png",
+   "hr_sha256": "a0057dfdd857373502ff4c3cb01e5bd821bb7a6dd2761fee2dde473d1d33da21",
+   "origin": "Mac validation 2026-10-15_17-54-06 frame 1790",
+   "center": [
+    0.25,
+    0.45
+   ]
+  },
+  {
+   "id": "font-sans-small",
+   "category": "font-size",
+   "tags": [
+    "8–14 px",
+    "sans",
+    "black on white"
+   ],
+   "synthetic": "font-ladder-sans",
+   "pixel_sha256": "50381cbd3c2457980b9b19e38a59b4bb2b56981d74c77f1bdce035aa2e7e9c6b",
+   "origin": "blind_ab_synthetic.font-ladder-sans",
+   "center": [
+    0.276,
+    0.195
+   ]
+  },
+  {
+   "id": "font-sans-medium",
+   "category": "font-size",
+   "tags": [
+    "13–24 px",
+    "sans"
+   ],
+   "synthetic": "font-ladder-sans",
+   "pixel_sha256": "50381cbd3c2457980b9b19e38a59b4bb2b56981d74c77f1bdce035aa2e7e9c6b",
+   "origin": "blind_ab_synthetic.font-ladder-sans",
+   "center": [
+    0.276,
+    0.42
+   ]
+  },
+  {
+   "id": "font-serif-small",
+   "category": "font-size",
+   "tags": [
+    "9–16 px",
+    "serif",
+    "cream"
+   ],
+   "synthetic": "font-ladder-serif",
+   "pixel_sha256": "72c0e1596b751eaa2e006efd9b24bc4ee3edb29b2f027a71d4d7b8a7d1a5108b",
+   "origin": "blind_ab_synthetic.font-ladder-serif",
+   "center": [
+    0.276,
+    0.195
+   ]
+  },
+  {
+   "id": "font-serif-medium",
+   "category": "font-size",
+   "tags": [
+    "14–28 px",
+    "serif"
+   ],
+   "synthetic": "font-ladder-serif",
+   "pixel_sha256": "72c0e1596b751eaa2e006efd9b24bc4ee3edb29b2f027a71d4d7b8a7d1a5108b",
+   "origin": "blind_ab_synthetic.font-ladder-serif",
+   "center": [
+    0.276,
+    0.45
+   ]
+  },
+  {
+   "id": "font-mono-dark-small",
+   "category": "font-size",
+   "tags": [
+    "8–14 px",
+    "mono",
+    "dark",
+    "colours"
+   ],
+   "synthetic": "font-ladder-mono-dark",
+   "pixel_sha256": "61ac6d80ead13d78e7b01e2f40ff1dd1172eb89de2dc31fd6d31d95acf95ca8e",
+   "origin": "blind_ab_synthetic.font-ladder-mono-dark",
+   "center": [
+    0.276,
+    0.195
+   ]
+  },
+  {
+   "id": "font-mono-dark-medium",
+   "category": "font-size",
+   "tags": [
+    "13–24 px",
+    "mono",
+    "dark"
+   ],
+   "synthetic": "font-ladder-mono-dark",
+   "pixel_sha256": "61ac6d80ead13d78e7b01e2f40ff1dd1172eb89de2dc31fd6d31d95acf95ca8e",
+   "origin": "blind_ab_synthetic.font-ladder-mono-dark",
+   "center": [
+    0.276,
+    0.42
+   ]
+  },
+  {
+   "id": "colour-text-light-dark-blue",
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "white/black/blue backgrounds"
+   ],
+   "synthetic": "colour-text-matrix",
+   "pixel_sha256": "295f6a53bb678bac5f5b402ad118ddddb67aca8d9c5ec329468391b8a665e695",
+   "origin": "blind_ab_synthetic.colour-text-matrix",
+   "center": [
+    0.21,
+    0.25
+   ]
+  },
+  {
+   "id": "colour-text-red-green-yellow-grey",
+   "category": "colour",
+   "tags": [
+    "10–14 px",
+    "coloured text",
+    "red/green/yellow/grey backgrounds",
+    "low contrast"
+   ],
+   "synthetic": "colour-text-matrix",
+   "pixel_sha256": "295f6a53bb678bac5f5b402ad118ddddb67aca8d9c5ec329468391b8a665e695",
+   "origin": "blind_ab_synthetic.colour-text-matrix",
+   "center": [
+    0.62,
+    0.68
+   ]
+  },
+  {
+   "id": "cjk-small",
+   "category": "cjk",
+   "tags": [
+    "10–14 px",
+    "CJK"
+   ],
+   "synthetic": "cjk-small-ladder",
+   "pixel_sha256": "0fe83b3868de1c5e5d1c79d17b4d592331bad116fdcc16f8fbb7772376bbb55a",
+   "origin": "blind_ab_synthetic.cjk-small-ladder",
+   "center": [
+    0.27,
+    0.2
+   ]
+  },
+  {
+   "id": "cjk-medium",
+   "category": "cjk",
+   "tags": [
+    "16–24 px",
+    "CJK",
+    "coloured"
+   ],
+   "synthetic": "cjk-small-ladder",
+   "pixel_sha256": "0fe83b3868de1c5e5d1c79d17b4d592331bad116fdcc16f8fbb7772376bbb55a",
+   "origin": "blind_ab_synthetic.cjk-small-ladder",
+   "center": [
+    0.3,
+    0.58
+   ]
+  },
+  {
+   "id": "slide-gradient",
+   "category": "chart",
+   "tags": [
+    "slide",
+    "large text",
+    "gradient",
+    "bars"
+   ],
+   "synthetic": "slide-gradient",
+   "pixel_sha256": "69c69544869d523fe68699d51b6cb55b41cfbb595989d2b3f9651c202623d34e",
+   "origin": "blind_ab_synthetic.slide-gradient",
+   "center": [
+    0.21,
+    0.3
+   ]
+  },
+  {
+   "id": "spreadsheet-grid",
+   "category": "spec",
+   "tags": [
+    "spreadsheet",
+    "11 px numbers",
+    "red negatives",
+    "gridlines"
+   ],
+   "synthetic": "spreadsheet-grid",
+   "pixel_sha256": "6433e1cda417ae5182c335b9361c9a62f4dbba60464f19fb545cc6fcbfbd21fb",
+   "origin": "blind_ab_synthetic.spreadsheet-grid",
+   "center": [
+    0.45,
+    0.45
+   ]
+  },
+  {
+   "id": "ui-settings-dialog",
+   "category": "ui",
+   "tags": [
+    "toggles",
+    "tabs",
+    "11–13 px",
+    "low-contrast hint"
+   ],
+   "synthetic": "ui-settings-dialog",
+   "pixel_sha256": "24eb0474a7a53596c01c96cad02c992436187db2e9e5af25ac30e3436f80832b",
+   "origin": "blind_ab_synthetic.ui-settings-dialog",
+   "center": [
+    0.36,
+    0.36
+   ]
+  }
+ ]
+}
