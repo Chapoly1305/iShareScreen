@@ -320,8 +320,10 @@ def _launch(values: dict) -> None:
             or (frontend == "browser" and codec == "hevc")):
         _emit("log", "[gui] invalid video settings; browser viewing requires H.264 or Auto")
         return
-    if decoder == "amd-hevc420" and (chroma == "444" or frontend == "browser"):
-        _emit("log", "[gui] AMD HEVC requires Desktop and 4:2:0/Auto chroma")
+    if (any(spec.name == normalized and spec.codec == "hevc" and spec.chroma == "420"
+            for spec in all_specs())
+            and (chroma == "444" or frontend == "browser")):
+        _emit("log", "[gui] HEVC 4:2:0 decoders require Desktop and 4:2:0/Auto chroma")
         return
     effective_codec = "hevc" if chroma == "444" and codec == "auto" else codec
     if effective_codec != "auto" and normalized is not None:
@@ -398,12 +400,11 @@ def _launch(values: dict) -> None:
 
     # Auto explicitly restores protocol defaults, including after a prior cap.
     env.pop("ISS_VIDEO_BITRATE_BPS", None)
-    if bandwidth_mbps:
-        env["ISS_VIDEO_BITRATE_BPS"] = str(bandwidth_mbps * 1_000_000)
+    cmd += ["--video-bitrate-bps", str(bandwidth_mbps * 1_000_000)]
     if _GUI_PORT:
         # iss POSTs here (blocking) to ask share-vs-alt when a different user is
         # at the console; the /session-choice handler answers from the modal.
-        env["ISS_SESSION_CHOICE_URL"] = f"http://127.0.0.1:{_GUI_PORT}/session-choice"
+        cmd += ["--session-choice-url", f"http://127.0.0.1:{_GUI_PORT}/session-choice"]
     proc = subprocess.Popen(
         cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, env=env,
@@ -497,6 +498,7 @@ _DASH = """<!doctype html><html><head><title>iShareScreen — Diagnostics</title
  .tile .t { color:#9aa0a6; font-size:11px; } .bar { height:5px; border-radius:3px; background:#2b2d31; margin-top:6px; overflow:hidden; }
  .bar > i { display:block; height:100%; background:#4ec97a; } .bar.loss > i { background:#e06c75; }
  .logwrap { flex:1; display:flex; flex-direction:column; min-height:120px; padding:8px 16px 14px; }
+ .logbtns { display:flex; gap:6px; }
  .loghdr { display:flex; align-items:center; justify-content:space-between; font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:#9aa0a6; margin:6px 0; }
  #log { flex:1; margin:0; padding:10px 12px; overflow:auto; white-space:pre-wrap; word-break:break-word; background:#0f1012; border:1px solid #2c2e33; border-radius:10px; font:12px ui-monospace,SFMono-Regular,Menlo,monospace; }
  .lvl-ERROR{color:#ff7b72;} .lvl-WARN{color:#e0b341;} .lvl-DEBUG{color:#7f848e;}
@@ -572,7 +574,7 @@ _DASH = """<!doctype html><html><head><title>iShareScreen — Diagnostics</title
      <span>Decode lat</span><b id="q_lat">—</b></div></div>
  </div>
  <div class="tiles"><div class="tilegrid" id="tiles"></div></div>
- <div class="logwrap"><div class="loghdr"><div>Log <span class="meta">— drag to select &amp; copy</span></div><button class="btn" onclick="act('clear_logs')">Clear</button></div><pre id="log"></pre></div>
+ <div class="logwrap"><div class="loghdr"><div>Log <span class="meta">— drag to select &amp; copy</span></div><div class="logbtns"><button class="btn" id="copylog" onclick="copyLog()">Copy</button><button class="btn" onclick="act('clear_logs')">Clear</button></div></div><pre id="log"></pre></div>
  <div id="modal"><div class="modalbox">
    <h2>Another user is at the console</h2>
    <p><span id="modaluser">Someone is signed in at this Mac.</span> Share their existing session, or sign in as your own user on a separate display (alt-session)?</p>
@@ -582,6 +584,13 @@ _DASH = """<!doctype html><html><head><title>iShareScreen — Diagnostics</title
  const $ = id => document.getElementById(id);
  function setDirtyTiles(on){ fetch('/action',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action=sr_dirty_tiles&value='+(on?'1':'0')}); }
  function setOverlay(on){ fetch('/action',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action=stats_overlay&value='+(on?'1':'0')}); }
+ function copyLog(){
+   const text = $('log').textContent, b = $('copylog');
+   const done = ok => { b.textContent = ok ? 'Copied' : 'Copy failed'; setTimeout(() => { b.textContent = 'Copy'; }, 1200); };
+   const legacy = () => { const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+     document.body.appendChild(t); t.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); done(ok); };
+   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => done(true), legacy); else legacy();
+ }
  function act(a){ fetch('/action',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+a}); }
  function choose(c){ fetch('/action',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action=session_choice&choice='+c}); document.getElementById('modal').classList.remove('show'); }
  const set = (id,v) => { const e=$(id); if(e) e.textContent = (v==null||v==='')?'—':v; };
@@ -698,6 +707,8 @@ _DECODER_LABELS = {
     "libav-hevc444":    "HEVC — Generic GPU (d3d11va / vaapi / cuda)",
     "qsv-hevc444":      "HEVC — Intel Quick Sync",
     "libav-hevc444-sw": "HEVC — Software (CPU)",
+    "libav-hevc420":    "HEVC — Generic GPU (4:2:0)",
+    "libav-hevc420-sw": "HEVC — Software (CPU, 4:2:0)",
     "libav-avc420":     "H.264",
 }
 
@@ -759,7 +770,7 @@ def _decoder_options_html() -> str:
             if not _spec_offerable(s, probe_ready):
                 continue
             label = _DECODER_LABELS.get(s.name, f"{s.codec.upper()} — {s.name}")
-            opts.append(f'<option value="{_h.escape(s.name, quote=True)}" data-codec="{s.codec}">'
+            opts.append(f'<option value="{_h.escape(s.name, quote=True)}" data-codec="{s.codec}" data-chroma="{s.chroma}">'
                         f'{_h.escape(label)}</option>')
     except Exception:
         pass  # registry unavailable → just offer Auto

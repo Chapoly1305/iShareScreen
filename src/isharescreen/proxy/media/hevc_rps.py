@@ -76,6 +76,7 @@ class HevcSpsState:
     separate_colour_plane_flag: bool = False
     pic_width_in_luma_samples: int = 0
     pic_height_in_luma_samples: int = 0
+    chroma_format_idc: int = 0
     log2_min_luma_coding_block_size_minus3: int = 0
     log2_diff_max_min_luma_coding_block_size: int = 0
     chroma_format_idc: int = 1
@@ -108,6 +109,12 @@ def _skip_profile_tier_level(br: BitReader, max_num_sub_layers: int) -> None:
             br.read(8 + 32 + 48)  # same shape as general
         if sub_layer_level_present[i]:
             br.read(8)
+
+
+# HEVC spec limits (7.4.3.2 / 7.4.8): at most 64 short-term RPS in an SPS,
+# and an RPS can't reference more pictures than the DPB holds (16).
+_MAX_SPS_ST_RPS = 64
+_MAX_DPB_PICS = 16
 
 
 def _parse_st_ref_pic_set(
@@ -161,6 +168,8 @@ def _parse_st_ref_pic_set(
 
     num_negative_pics = br.read_ue()
     num_positive_pics = br.read_ue()
+    if num_negative_pics + num_positive_pics > _MAX_DPB_PICS:
+        return out  # malformed (bounded by the DPB size); bail
     last_neg = 0
     for _ in range(num_negative_pics):
         delta_poc_s0_minus1 = br.read_ue()
@@ -247,6 +256,13 @@ def parse_sps(rbsp: bytes) -> HevcSpsState:
         br.read1()
 
     state.num_short_term_ref_pic_sets = br.read_ue()
+    # The bit reader returns zeros past the end instead of raising, so a
+    # truncated/corrupt SPS can decode a ~2**32 count here; bound it (spec
+    # limit 64) rather than loop for minutes under the caller's lock.
+    if state.num_short_term_ref_pic_sets > _MAX_SPS_ST_RPS:
+        raise ValueError(
+            f"num_short_term_ref_pic_sets={state.num_short_term_ref_pic_sets} "
+            f"exceeds {_MAX_SPS_ST_RPS}")
     sets: list[_ShortTermRps] = []
     for i in range(state.num_short_term_ref_pic_sets):
         sets.append(
@@ -393,13 +409,14 @@ class HevcRpsTracker:
             self.sps = parse_sps(stripped)
             log.info(
                 "hevc_rps: SPS log2_max_poc_lsb=%d pic=%dx%d num_st_rps=%d "
-                "long_term_present=%s num_lt_sps=%d",
+                "long_term_present=%s num_lt_sps=%d chroma_format_idc=%d",
                 self.sps.log2_max_pic_order_cnt_lsb,
                 self.sps.pic_width_in_luma_samples,
                 self.sps.pic_height_in_luma_samples,
                 self.sps.num_short_term_ref_pic_sets,
                 self.sps.long_term_ref_pics_present_flag,
                 self.sps.num_long_term_ref_pics_sps,
+                self.sps.chroma_format_idc,
             )
         except Exception as e:
             log.warning("hevc_rps: SPS parse failed: %s", e)

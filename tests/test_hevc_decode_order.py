@@ -33,12 +33,12 @@ def _session() -> tuple[Session, list[tuple[int, int]]]:
     return s, flushed
 
 
-def _send(s: Session, tile: int, ts: int, seq: int, marker: bool = True) -> None:
+def _send(s: Session, tile: int, ts: int, seq: int, marker: bool = True, payload: bytes = b"x") -> None:
     ssrc = 0x1000 + tile
     newest = s._max_seq.get(ssrc)
     if newest is None or 0 < ((seq - newest) & 0xFFFF) < 0x8000:
         s._max_seq[ssrc] = seq
-    s._queue_video_group_packet(ssrc, ts, seq, marker, b"x")
+    s._queue_video_group_packet(ssrc, ts, seq, marker, payload)
 
 
 def _age(s: Session, seconds: float) -> None:
@@ -77,6 +77,19 @@ def test_next_frame_waits_for_tile_still_receiving():
     _send(s, 3, 100, 101)
 
     assert flushed == [(100, 0), (100, 1), (100, 2), (100, 3), (200, 0)]
+
+
+def test_older_marker_does_not_start_newer_picture_repair_deadline():
+    s, flushed = _session()
+    _send(s, 0, 200, 102, marker=False)
+    _send(s, 0, 100, 100, marker=False)
+    _send(s, 0, 100, 101)
+
+    assert flushed == [(100, 0)]
+    assert (0x1000, 200) not in s._group_repair_deadline
+
+    _send(s, 0, 200, 103)
+    assert flushed == [(100, 0), (200, 0)]
 
 
 def test_idle_tile_does_not_hold_later_tiles():
@@ -197,6 +210,25 @@ def test_poc_gap_holds_until_reordered_picture_arrives():
 
     _send(s, 1, 100, 100)                      # arrives out of order
 
+    assert flushed == [(100, 0), (100, 1), (100, 2)]
+
+
+def test_native_ordering_sps_detects_reordered_tile_without_a_sequence_gap():
+    from isharescreen.proxy.media.hevc_rps import HevcSpsState
+
+    s, flushed = _session()
+    s._decoder.ordering_sps = HevcSpsState(log2_max_pic_order_cnt_lsb=8)
+
+    def payload(poc: int) -> bytes:
+        # First slice, PPS 0, P slice, 8-bit POC, SPS reference-set flag.
+        header = (0b11010 << 11) | (poc << 3) | 0b100
+        return b"\x02\x01\x00\x00" + header.to_bytes(2, "big")
+
+    _send(s, 0, 100, 100, payload=payload(10))
+    _send(s, 2, 100, 100, payload=payload(12))
+    assert flushed == [(100, 0)]
+
+    _send(s, 1, 100, 100, payload=payload(11))
     assert flushed == [(100, 0), (100, 1), (100, 2)]
 
 

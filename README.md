@@ -62,9 +62,10 @@ branch. Static results can be viewed without installing the client.
    pip install git+https://github.com/Chapoly1305/iShareScreen.git@cs682-video-enhancement
    ```
 
-3. (Optional, only if you want audio) install **libfdk-aac** — Apple's
-   PT=101 audio uses AAC-ELD-SBR, which Windows Media Foundation can't
-   decode. The cleanest source is [MSYS2](https://www.msys2.org):
+3. Audio uses the included PyAV plain AAC-ELD decoder automatically, without
+   an environment variable or another DLL. Audible playback was confirmed
+   with a macOS 27.2 host. If PyAV cannot initialize, the client tries
+   **libfdk-aac**, available through [MSYS2](https://www.msys2.org):
    ```sh
    pacman -Sy --noconfirm mingw-w64-x86_64-fdk-aac
    ```
@@ -72,8 +73,10 @@ branch. Static results can be viewed without installing the client.
    searches automatically. If you already have [scoop](https://scoop.sh),
    `scoop install msys2` followed by the same `pacman` command also
    works — iss looks under `%USERPROFILE%\scoop\apps\msys2\current\mingw64\bin`
-   too. Without libfdk-aac, video works as normal and audio is silently
-   skipped.
+   too. Without a usable audio decoder, video continues and a warning is logged.
+   To select FDK explicitly for a different host configuration, set
+   `$env:AAC_BACKEND = 'fdk'` before launching from the same PowerShell window.
+   See [audio configuration and negotiation notes](docs/audio-negotiation.md).
 
 #### Linux (Debian / Ubuntu)
 
@@ -87,8 +90,9 @@ branch. Static results can be viewed without installing the client.
        libportaudio2 libfdk-aac2 \
        xclip
    ```
-   `libfdk-aac2` is only used for audio; if you skip it, video still
-   works and audio is silently disabled.
+   `libfdk-aac2` is optional: audio tries the included PyAV decoder first,
+   then FDK if PyAV cannot initialize. The PyAV path was verified on Windows
+   against macOS 27.2. Video works without an audio decoder.
 
    `xclip` enables bidirectional clipboard sync with the macOS host. On
    Wayland desktops use `wl-clipboard` instead. If neither is installed
@@ -142,11 +146,18 @@ rare gray patch the auto-recovery doesn't catch), **r** reconnect,
 **d** disconnect, **Ctrl-B** save a bug-report snapshot, **q** quit.
 
 The native desktop viewer uses immediate presentation on macOS to keep display
-buffer waits off the input path. Set `ISS_VSYNC=1` to restore display
-synchronization if needed. `ISS_PRESENT_FPS` controls the desktop redraw limit
+buffer waits off the input path. Use `--vsync` to restore display
+synchronization if needed. `--present-fps` controls the desktop redraw limit
 (default 120); input processing and decoding continue independently of that
-limit. For example, `ISS_PRESENT_FPS=240 iss --frontend desktop` favors more
+limit. For example, `iss --frontend desktop --present-fps 240` favors more
 frequent updates at the cost of additional GPU work.
+
+Runtime settings are available as command-line parameters; see `iss --help`
+and [the option reference](docs/runtime-options.md). RCTL is enabled by default;
+use `--no-rctl` to disable it or `--rctl-bwe 30000` for a fixed 30 Mbps estimate.
+Low-level diagnostics and experiments use `--dev-option NAME=VALUE` rather than
+individual flags. Legacy environment variables remain supported; explicit
+parameters win.
 
 The test suite uses deterministic protocol and queue tests by default. On
 macOS, `ISS_NATIVE_TESTS=1 pytest` also checks that decoded pixel planes remain

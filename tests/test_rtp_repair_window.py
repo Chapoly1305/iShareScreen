@@ -251,3 +251,24 @@ def test_lost_tail_on_silent_tile_is_dropped_without_waiting_for_the_ttl():
     assert key not in session._pending_groups
     assert 0 in session._decoder._gate.bad_tiles
 
+
+
+def test_late_tail_of_dropped_au_is_logged_once_plus_marker(caplog):
+    from isharescreen.proxy import session as session_mod
+    session = _hevc_tile_session()
+    key = (0x1000, 100)
+    session._queue_video_group_packet(*key, 10, False, b"a")
+    session._pending_groups[key].last_rx -= session_mod._HEVC_TAIL_QUIET_S + 0.001
+    session._evict_stale_groups()
+    assert key not in session._pending_groups
+
+    with caplog.at_level("INFO", logger="isharescreen.proxy.session"):
+        session._queue_video_group_packet(*key, 11, False, b"b")
+        session._queue_video_group_packet(*key, 12, False, b"c")
+        session._queue_video_group_packet(*key, 13, True, b"d")
+    late = [r.getMessage() for r in caplog.records
+            if "late packet for dropped AU" in r.getMessage()]
+    assert len(late) == 2
+    assert "seq=11 marker=False" in late[0]
+    assert "seq=13 marker=True" in late[1] and "late packets so far 3" in late[1]
+    assert key not in session._pending_groups     # still discarded

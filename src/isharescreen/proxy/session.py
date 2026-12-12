@@ -57,6 +57,7 @@ from .media.registry import resolve_codec
 from .media.quality_gate import TileVisState
 from .. import __version__ as _iss_version
 from .control import ControlServer
+from .rate_control import RCTL_INTERVAL_S, RateControl
 from .protocol.burst import BurstStarved, InitialBurst, gather_initial_burst
 from .protocol.negotiation import (
     AdvertiseDims,
@@ -192,7 +193,11 @@ _HEVC_RTP_REPAIR_WAIT_S = 0.03
 # HEVC: a marker-less AU whose packets stop arriving has lost its tail. Tiles
 # share one decode order, so it would block every tile until
 # _PENDING_GROUP_TTL_S; give up after this much silence instead.
-_HEVC_TAIL_QUIET_S = 2 * _HEVC_RTP_REPAIR_WAIT_S
+# The host pauses mid-AU: a LAN session (zero wire loss) showed 77–95 ms
+# silences inside an AU whose tail then arrived intact. At the old 60 ms every
+# such pause dropped a good frame and cost a full FIR/IDR recovery (a visible
+# stall), far more than the extra wait on a genuinely lost tail.
+_HEVC_TAIL_QUIET_S = 0.15
 
 # Longest forward sequence gap that is NACKed and counted as loss; larger
 # jumps are a stream discontinuity.
@@ -324,6 +329,12 @@ class Session:
         self._video_decryptor: Optional[SRTPDecryptor] = None
         self._audio_decryptor: Optional[SRTPDecryptor] = None
         self._audio_encryptor: Optional[SRTPEncryptor] = None
+        # Experimental media feedback (ISS_MEDIA_FEEDBACK=rr, from upstream
+        # PR #31): replace the PT=101 audio keepalive with an authenticated
+        # SRTCP RR on the audio leg and send the video RR to the video port.
+        # Default "legacy" keeps the Apple-client-matching keepalive + ctrl RR.
+        self._feedback_rr = os.environ.get("ISS_MEDIA_FEEDBACK", "legacy").strip().lower() == "rr"
+        self._audio_srtcp_enc: Optional[SRTCPEncryptor] = None
         self._srtcp_dec: Optional[SRTCPDecryptor] = None
         self._srtcp_enc: Optional[SRTCPEncryptor] = None
         self._our_video_ssrc: Optional[int] = None
@@ -455,6 +466,17 @@ class Session:
         # gray-outs). Off by default; ISS_LOG_LTR=1 re-enables it for LTRP
         # debugging. Acks-flowing is otherwise visible via the profile line.
         self._log_ltr_acks = os.environ.get("ISS_LOG_LTR") == "1"
+        # Receiver rate-control feedback (RTCP APP "RCTL", see rate_control.py):
+        # the host's encoder targets the bandwidth estimate it carries; without
+        # it the host holds a flat ~20-30 Mbps on a busy screen. Enabled by
+        # default; ISS_RCTL=0 disables it. ISS_RCTL_BWE=<kbps> pins the
+        # estimate instead of the adaptive one.
+        self._rctl_enabled = os.environ.get("ISS_RCTL", "1") == "1"
+        _pin = os.environ.get("ISS_RCTL_BWE", "").strip()
+        self._rctl_pinned_bwe: Optional[int] = (
+            min(int(_pin), 0xFFFF) if _pin.isdigit() else None
+        )
+        self._rctl: Optional[RateControl] = None
         # Dedup state for the misc-status (0x14) push log — only emit when
         # the cmd value changes, not on every repeat.
         self._last_misc_status_cmd: object = None
@@ -690,6 +712,10 @@ class Session:
         self._pending_groups: dict[tuple[int, int], list[_PktTuple]] = {}
         self._group_arrival: dict[tuple[int, int], float] = {}
         self._recently_flushed: dict[tuple[int, int], float] = {}
+        # Diagnostics for AUs dropped as incomplete: key → [drop time, last rx
+        # before the drop, late packets seen]. Lets the log show whether the
+        # "missing" tail arrived after all, and how late.
+        self._dropped_groups: dict[tuple[int, int], list] = {}
         self._group_repair_deadline: dict[tuple[int, int], float] = {}
         # Marker sequence of the last consumed AU per SSRC. This catches a
         # packet missing at the *start* of the next AU, which an internal-only
@@ -1143,6 +1169,9 @@ class Session:
         # cross-platform libav path, and `ISS_FORCE_SW_HEVC=1` forces libav
         # software (and therefore libav).
         _decoder_choice = self._decoder_options.override.lower()
+        # HEVC 4:2:0 offers (chroma=420, or auto on a GPU without 4:4:4 HW)
+        # select from the 4:2:0 decoder ladder.
+        _chroma = self._media_offer_config.video.decoder_chroma
         # Per-codec hardware-accel preference, then registry-driven selection
         # (media/registry.py owns the capability matrix + override handling).
         if self._video_codec == "avc":
@@ -1177,7 +1206,8 @@ class Session:
             # the generic libav d3d11va-RExt / Intel QSV paths on Windows/Linux.
             # ISS_FORCE_SW_HEVC=1 pins the libav software path.
             _pf = prefer_hwaccel
-            _override = ("libav-hevc444" if not prefer_hwaccel
+            _sw_hevc = ("libav-hevc420-sw" if _chroma == "420" else "libav-hevc444")
+            _override = (_sw_hevc if not prefer_hwaccel
                          else registry.normalize_override(_decoder_choice, "hevc"))
 
         def initialize_decoder(decoder):
@@ -1186,7 +1216,7 @@ class Session:
             decoder.feed_burst(burst.tile_nalus)
 
         _spec, self._decoder = registry.build_best(
-            self._video_codec, override=_override, num_tiles=num_tiles,
+            self._video_codec, override=_override, num_tiles=num_tiles, chroma=_chroma,
             enable_quality_gate=True, on_frame_published=self._on_frame_published,
             prefer_hwaccel=_pf, initialize=initialize_decoder,
         )
@@ -1339,8 +1369,16 @@ class Session:
         cw = self._negotiation.canvas_width if self._negotiation else 0
         ch = self._negotiation.canvas_height if self._negotiation else 0
         pkts = last_starved.packets if last_starved else 0
+        if pkts and last_starved is not None and last_starved.reason == "missing-param-sets":
+            raise RuntimeError(
+                f"HP stream received {pkts} video packets on the last of "
+                f"{_BURST_RETRY_ATTEMPTS} handshakes, but no complete codec "
+                f"parameter sets could be recovered. This is not a zero-packet "
+                f"host stall: check the CODEC-DETECT (payload types / DONL) and "
+                f"video-answer pixel-format log lines."
+            )
         raise RuntimeError(
-            f"HP stream never started: {pkts} HEVC video packets arrived across "
+            f"HP stream never started: {pkts} video packets arrived across "
             f"{_BURST_RETRY_ATTEMPTS} fresh handshakes. The host accepted a "
             f"{cw}x{ch} encoder canvas over IPv4, but screensharingd never sent "
             f"any RTP -- a host-side stall. On the Mac, toggle Screen Sharing "
@@ -1407,6 +1445,8 @@ class Session:
             self._audio_encryptor = SRTPEncryptor.from_blob(
                 keys.audio_key_v, self._our_audio_ssrc,
             )
+        self._audio_srtcp_enc = (SRTCPEncryptor.from_blob(keys.audio_key_v)
+                                 if self._feedback_rr else None)
 
         # Drain the start burst. On starvation we deliberately do NOT poke
         # the host with an FBU here -- a FramebufferUpdateRequest during the
@@ -1420,17 +1460,25 @@ class Session:
         # the shared decoder context before the streaming loop starts.
         _is_avc = self._video_codec == "avc"
         from .protocol.burst import BurstReadiness
+        _tiles = self._negotiation.canvas_tiles or tiles_per_frame(self._media_offer_config)
+        # Single-picture HEVC (tilesPerFrame=1) omits Apple's DONL fields.
+        _has_donl = _tiles > 1
         ready = BurstReadiness(SRTPDecryptor.from_blob(keys.video_key_s),
-                               self._video_codec, cfg.quality_tier,
-                               self._negotiation.canvas_tiles or tiles_per_frame(self._media_offer_config))
+                               self._video_codec, cfg.quality_tier, _tiles,
+                               has_donl=_has_donl)
+        # Keep negotiated feedback alive while the burst is awaited (upstream
+        # PR #31): the regular tx loop only starts after the burst, so a slow
+        # encoder start otherwise sees no keepalive / RR for up to 4 s.
+        def _startup_feedback() -> None:
+            self._send_heartbeat()
+            self._send_rr_and_maybe_sr(allow_sr=False)
+
         self._drain_socket_into(
             self._sock_video, burst_buf, max_seconds=4.0 if _is_avc else 2.0,
-            ready=ready)
+            ready=ready, on_tick=_startup_feedback)
         return gather_initial_burst(
             burst_buf, self._video_decryptor, quality_tier=cfg.quality_tier,
-            codec=self._video_codec,
-            tile_group_size=self._negotiation.canvas_tiles or tiles_per_frame(
-                self._media_offer_config),
+            codec=self._video_codec, tile_group_size=_tiles, has_donl=_has_donl,
             min_packets=0, deadline_seconds=0, settle_seconds=0,
         )
 
@@ -1650,6 +1698,7 @@ class Session:
         self._video_decryptor = None
         self._audio_decryptor = None
         self._audio_encryptor = None
+        self._audio_srtcp_enc = None
         self._srtcp_dec = None
         self._srtcp_enc = None
         self._ssrc_to_tile = {}
@@ -1682,6 +1731,9 @@ class Session:
             ("iss-tcp-rx", self._tcp_rx_loop),
             ("iss-tx", self._tx_loop),
         ]
+        if self._rctl_enabled:
+            self._rctl = RateControl(pinned_bwe_kbps=self._rctl_pinned_bwe)
+            targets.append(("iss-rctl", self._rctl_loop))
         # Note: there's no separate iss-audio-rx thread because Apple
         # rtcp-muxes audio onto _sock_ctrl (UDP 5900); the ctrl process
         # loop routes audio RTP to _handle_audio_rtp.
@@ -1753,6 +1805,31 @@ class Session:
                 log.debug("LTR ack sent: DONL=%d (tile 0)", donl)
         except OSError as e:
             log.debug("LTR ack send failed: %s", e)
+
+    def _rctl_loop(self) -> None:
+        """Send RCTL rate-control feedback every 50 ms on the video leg, as
+        Apple's viewer does. Same SRTCP context as the RRs and LTR acks."""
+        rctl = self._rctl
+        if rctl is None:
+            return
+        next_log = time.monotonic() + 2.0
+        while not self._stop_evt.wait(RCTL_INTERVAL_S):
+            enc = self._srtcp_enc
+            ssrc = self._our_video_ssrc
+            sock = self._sock_video
+            if enc is None or ssrc is None or sock is None:
+                continue
+            now = time.monotonic()
+            q = self._video_q
+            pkt = rctl.tick(ssrc, now, q.qsize() if q is not None else 0)
+            if pkt is not None:
+                try:
+                    sock.sendto(enc.protect(pkt), (self._dest_host, self._video_dest_port))
+                except OSError as e:
+                    log.debug("RCTL send failed: %s", e)
+            if now >= next_log:
+                next_log = now + 2.0
+                log.debug("%s", rctl.describe())
 
     def _dpb_trace(self, msg: str) -> None:
         """ISS_DPB_TRACE=1 diagnostic. Classify a libav 'Could not find
@@ -2353,6 +2430,9 @@ class Session:
 
             self._track_seq(ssrc, seq)
             self._note_unknown_ssrc(ssrc)
+            rctl = self._rctl
+            if rctl is not None and ssrc in self._ssrc_to_tile:
+                rctl.note_packet(ssrc, seq, ts, len(pkt), time.monotonic())
             self._queue_video_group_packet(ssrc, ts, seq, marker, payload)
 
             # Expire repair/no-marker holes even while the queue stays busy.
@@ -2460,6 +2540,9 @@ class Session:
         """
         key = (ssrc, ts)
         if key in self._recently_flushed:
+            dropped = getattr(self, "_dropped_groups", {}).get(key)
+            if dropped is not None:
+                self._note_late_packet(key, dropped, seq, marker)
             return
         grp = self._pending_groups.get(key)
         if grp is None:
@@ -2476,10 +2559,11 @@ class Session:
         if self._video_codec != "avc":
             now = time.monotonic()
             deadlines = self._group_repair_deadline
-            for older in list(self._pending_groups):
-                if older == key:
-                    break
-                if older[0] == ssrc and not any(p[1] for p in self._pending_groups[older]):
+            # Packet arrival order can differ from picture order. Only a
+            # newer picture's marker can expose an older picture's lost tail.
+            for older, other_group in self._pending_groups.items():
+                if (older[0] == ssrc and self._hevc_ts_delta(older[1], ts) < 0
+                        and not any(p[1] for p in other_group)):
                     deadlines.setdefault(older, now + _HEVC_RTP_REPAIR_WAIT_S)
             if not self._group_complete(key, grp):
                 deadlines.setdefault(key, now + _HEVC_RTP_REPAIR_WAIT_S)
@@ -2556,7 +2640,8 @@ class Session:
 
     def _hevc_sps(self):
         """SPS of the live HEVC stream, or None before one is known."""
-        return getattr(getattr(self._decoder, "_rps_tracker", None), "sps", None)
+        return (getattr(self._decoder, "ordering_sps", None)
+                or getattr(getattr(self._decoder, "_rps_tracker", None), "sps", None))
 
     def _hevc_group_poc(self, key: tuple[int, int]) -> Optional[tuple[int, bool]]:
         """(POC LSB, is_irap) of a complete buffered HEVC AU; None if the SPS
@@ -2570,7 +2655,7 @@ class Session:
         if sps is not None and grp:
             payloads = [p for _seq, _m, p in self._sorted_group_packets(grp)]
             try:
-                for nalu in reassemble_group(payloads):
+                for nalu in reassemble_group(payloads, has_donl=len(self._ssrc_to_tile) > 1):
                     if len(nalu) < 3 or (nalu[0] >> 1) & 0x3F >= 32:
                         continue
                     nal_type = (nalu[0] >> 1) & 0x3F
@@ -2753,7 +2838,9 @@ class Session:
 
         # The access unit's DONL (decoding-order number) — the LTR ring key
         # the LTRP ack must echo. Same for every NALU in the group.
-        donl = first_donl(ordered) if self._ltr_enabled else None
+        # Single-picture HEVC carries no DONL (and so no LTR ring key).
+        _has_donl = self._video_codec != "avc" and self.num_tiles > 1
+        donl = first_donl(ordered) if self._ltr_enabled and _has_donl else None
         # AVC resize: the new geometry's avcC config (0x92) rides the new
         # stream out-of-band; re-root the decoder on it before decoding any
         # new-resolution slices (else: stale-sized context → -12909).
@@ -2768,10 +2855,10 @@ class Session:
                 # The post-layout FIR makes Apple repeat the config/keyframe;
                 # resume only after _maybe_reharvest_avc_config installs it.
                 return
-        _reassemble = reassemble_h264 if self._video_codec == "avc" else reassemble_group
         au_cb = self._video_au_callback if self._video_codec == "avc" else None
 
-        nalus = list(_reassemble(ordered))
+        nalus = (list(reassemble_h264(ordered)) if self._video_codec == "avc"
+                 else reassemble_group(ordered, has_donl=_has_donl))
 
         # If a dynamic resolution change is in progress, harvest fresh
         # VPS/SPS/PPS from the new encoder's burst so the restarted
@@ -2928,6 +3015,9 @@ class Session:
         started = self._group_arrival.pop(key, now)
         self._group_repair_deadline.pop(key, None)
         self._recently_flushed[key] = now
+        if grp is not None and hasattr(self, "_dropped_groups"):
+            self._dropped_groups[key] = [
+                now, getattr(grp, "last_rx", started), 0]
         if grp is None:
             return None
         ssrc, _ts = key
@@ -2950,11 +3040,16 @@ class Session:
         if ti is not None and self._decoder is not None:
             trigger = (
                 f"RTP access unit incomplete after repair window ({reason}; "
-                f"packets={len(grp)} age={(now - started) * 1000:.1f}ms)"
+                f"packets={len(grp)} age={(now - started) * 1000:.1f}ms "
+                f"queued={self._video_backlog()})"
             )
             log.warning("%s — dropping frame and requesting fresh intra", trigger)
             self._arm_tile_recovery(ti, trigger)
         return ssrc
+
+    def _video_backlog(self) -> int:
+        q = getattr(self, "_video_q", None)
+        return q.qsize() if q is not None else 0
 
     def _evict_stale_groups(self) -> None:
         """Expire unrepaired/no-marker groups and late-arrival dedup state."""
@@ -2998,6 +3093,27 @@ class Session:
                 if now - t > _FLUSHED_DEDUP_TTL_S
             ]:
                 self._recently_flushed.pop(k, None)
+                getattr(self, "_dropped_groups", {}).pop(k, None)
+
+    def _note_late_packet(self, key, dropped: list, seq: int, marker: bool) -> None:
+        """Log the tail of an AU that already timed out arriving late.
+
+        Logs the first late packet and the marker, so each drop yields at most
+        two lines: how long after the drop the tail showed up, and the gap since
+        that AU's last packet before the drop (for the first late packet,
+        the silence that triggered the timeout).
+        """
+        now = time.monotonic()
+        drop_t, last_rx, count = dropped
+        dropped[2] = count + 1
+        if count == 0 or marker:
+            tile = self._ssrc_to_tile.get(key[0])
+            log.info(
+                "late packet for dropped AU: tile=%s ts=%d seq=%d marker=%s "
+                "+%.1fms after drop, %.1fms since last packet before drop "
+                "(late packets so far %d, queued=%d)",
+                tile, key[1], seq, marker, (now - drop_t) * 1000,
+                (now - last_rx) * 1000, count + 1, self._video_backlog())
 
     # ── sequence tracking + dynamic SSRC adoption ────────────────────
 
@@ -3174,13 +3290,21 @@ class Session:
                 # AVC must always reset on a generation change. Only the
                 # later HEVC adoptions are debounced; claim the timestamp
                 # atomically with watchdog restarts from the transmit thread.
+                # Single-picture HEVC 4:2:0 (the generic-GPU path) behaves like
+                # AVC: one SSRC per encoder generation, so reset on every
+                # adoption — upstream saw D3D11VA surface exhaustion otherwise.
+                # Tiled / 4:4:4 HEVC keeps the debounce (curtain-start pairs).
+                _offer = getattr(self, "_media_offer_config", None)
+                independent = self._video_codec == "avc" or (
+                    self.num_tiles == 1 and _offer is not None
+                    and _offer.video.decoder_chroma == "420")
                 must_restart = self._claim_restart(
-                    now, 0.0 if self._video_codec == "avc" or first_adoption else 3.0)
+                    now, 0.0 if independent or first_adoption else 3.0)
                 if must_restart:
-                    if self._video_codec == "avc":
+                    if independent:
                         log.info(
-                            "AVC SSRC generation change: resetting decoder "
-                            "DPB before fresh keyframe"
+                            "%s SSRC generation change: resetting decoder "
+                            "DPB before fresh keyframe", self._video_codec.upper()
                         )
                     self._decoder.restart()
                 self.request_fir()
@@ -4254,17 +4378,29 @@ class Session:
         # (UDP 5900). Send our PT=101 keepalive there, not to a
         # separate audio port — Apple doesn't listen anywhere else.
         sock = self._sock_ctrl
-        enc = self._audio_encryptor
-        if sock is None or enc is None:
+        if sock is None:
             return
         try:
-            pkt = enc.encrypt(_HEARTBEAT_PAYLOAD, pt=_AUDIO_PT)
+            if self._feedback_rr:
+                # Experimental: an authenticated RR from our negotiated
+                # audio SSRC, under the audio key, instead of audio RTP.
+                enc_rr = getattr(self, "_audio_srtcp_enc", None)
+                if enc_rr is None or self._our_audio_ssrc is None:
+                    return
+                pkt = enc_rr.protect(build_rr(self._our_audio_ssrc))
+            else:
+                enc = self._audio_encryptor
+                if enc is None:
+                    return
+                pkt = enc.encrypt(_HEARTBEAT_PAYLOAD, pt=_AUDIO_PT)
             sock.sendto(pkt, (self._dest_host, self._ctrl_dest_port))
         except OSError as e:
             log.debug("heartbeat send failed: %s", e)
 
-    def _send_rr_and_maybe_sr(self) -> None:
-        sock = self._sock_ctrl
+    def _send_rr_and_maybe_sr(self, *, allow_sr: bool = True) -> None:
+        feedback_rr = getattr(self, "_feedback_rr", False)
+        sock = self._sock_video if feedback_rr else self._sock_ctrl
+        dest_port = self._video_dest_port if feedback_rr else self._ctrl_dest_port
         enc = self._srtcp_enc
         sender_ssrc = self._our_video_ssrc
         if sock is None or enc is None or sender_ssrc is None:
@@ -4279,11 +4415,12 @@ class Session:
             sender_ssrc, source_ssrcs=sources,
             ssrc_stats=ssrc_stats, sr_data=self._server_sr,
         )
-        if self._tx_tick % _RTCP_SR_EVERY_N_TICKS == 0:
+        # Startup ticks (tx loop not running yet, _tx_tick == 0) send RR only.
+        if allow_sr and self._tx_tick % _RTCP_SR_EVERY_N_TICKS == 0:
             rr = build_empty_sr(sender_ssrc) + rr
 
         try:
-            sock.sendto(enc.protect(rr), (self._dest_host, self._ctrl_dest_port))
+            sock.sendto(enc.protect(rr), (self._dest_host, dest_port))
         except OSError as e:
             log.debug("RR/SR send failed: %s", e)
 
@@ -4836,12 +4973,23 @@ class Session:
     @staticmethod
     def _drain_socket_into(
         sock: socket.socket, into: list[bytes], *, max_seconds: float, ready=None,
+        on_tick: Optional[Callable[[], None]] = None,
     ) -> None:
         """Pull packets off `sock` for up to `max_seconds`. Used to drain
-        the burst before the rx thread starts."""
+        the burst before the rx thread starts. `on_tick` (feedback sends)
+        runs synchronously at most every half second while waiting."""
         deadline = time.monotonic() + max_seconds
+        next_tick = 0.0
         sock.settimeout(0.05)
         while time.monotonic() < deadline:
+            if on_tick is not None:
+                now = time.monotonic()
+                if now >= next_tick:
+                    next_tick = now + 0.5
+                    try:
+                        on_tick()
+                    except Exception:
+                        log.debug("startup feedback failed", exc_info=True)
             try:
                 pkt, _ = sock.recvfrom(65536)
             except socket.timeout:

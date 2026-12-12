@@ -136,10 +136,13 @@ MPS FP16) are hidden off macOS and need no Linux work.
 - `myMain` carries product fixes; `cs682-video-enhancement` is the research
   branch and must periodically merge `myMain`. Check what is missing with
   `git log --oneline cs682-video-enhancement..myMain` (empty = up to date).
-- Last merge: `e7adda6` (myMain through `1eafc95`). Conflicts recur in
+- Last merge: myMain through `16a0224` (2026-12-11). Conflicts recur in
   `proxy/media/vtdecode.py`, `frontend/desktop/app.py`, `frontend/desktop/gpu.py`:
   keep cs682's NV12/SR rendering together with myMain's decode worker and
   paced presentation. `Renderer.resize()` must drop the ×2 SR texture.
+  Since that merge, myMain's runtime option catalog (`runtime_options.py`) must
+  list every `ISS_*` setting, cs682's SR settings included, and `cli.py` keeps
+  cs682's `--video-bitrate-cap-kbps`.
 
 ### Running the viewer on lab (`chen@10.193.124.90`)
 
