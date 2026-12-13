@@ -187,8 +187,9 @@ SHA256 per model). Verified copies on lab, matched by SHA256 on 2026-12-11:
 | RT4KSR | 95 | `rt4ksr.pt` | `249617cfb904` |
 | EfRLFN | 100 | `efrlfn.pt` | `16b750abbd51` |
 
-- `benchmarks/super_resolution/experiments/` is git-ignored: these weights are
-  not in the repository. Do not delete or move them without a verified copy.
+- The same seven files are committed in `weights/super_resolution/codescan-x2/`
+  (with `SHA256SUMS`, added 2026-12-12). `benchmarks/super_resolution/experiments/`
+  itself stays git-ignored; do not delete or move it without a verified copy.
 - Re-verify with `sha256sum` before use; find others by hashing, not by name.
 - `legacy-720p-600k-420-v1/weights/*-cv-fold-*.pt` are older cross-validation
   weights, not the published results.
