@@ -33,6 +33,7 @@ from typing import Callable, Optional
 import av
 
 from .avc_nalu import h264_nal_type
+from .bitstream import BitReader, remove_emulation_prevention
 from .decode_common import (
     _CODEC_FLAG_LOW_DELAY, _CODEC_FLAG2_FAST,
     _NAL_START_CODE, _TileSlot, _av_frame_to_tile, chroma_trace, _HW_FRAME_FORMATS,
@@ -141,6 +142,68 @@ def _patch_avc_sps_dpb(sps: bytes) -> bytes:
         log.debug("SPS DPB patch skipped: %s", e)
         return sps
 
+
+# SEI pic_timing for the SPS below: cpb_removal_delay 1, dpb_output_delay 0.
+_SHOW_NOW_SEI = _NAL_START_CODE + b"\x06\x01\x01\xa0\x80"
+
+
+def _declare_pic_timing(sps: bytes) -> bytes | None:
+    """Let each picture carry ``_SHOW_NOW_SEI``, for Quick Sync.
+
+    Apple never reorders pictures but doesn't say so, and Intel's decoder
+    holds them until its DPB is full. It ignores max_num_reorder_frames on
+    purpose, but does honor an output delay of 0 in each picture's SEI, which
+    needs HRD parameters in the SPS. Returns None unless the SPS has the layout
+    Apple uses.
+    """
+    br = BitReader(sps[4:])            # after the NAL, profile and level bytes
+    br.read_ue()                       # seq_parameter_set_id
+    if br.read_ue() != 1:              # chroma_format_idc: 4:2:0
+        return None
+    br.read_ue(), br.read_ue()         # luma / chroma bit depth
+    if br.read(2):                     # transform bypass, scaling matrix
+        return None
+    br.read_ue()                       # log2_max_frame_num_minus4
+    if br.read_ue() != 0:              # pic_order_cnt_type
+        return None
+    br.read_ue()                       # log2_max_pic_order_cnt_lsb_minus4
+    br.read_ue()                       # max_num_ref_frames
+    br.read(1)                         # gaps_in_frame_num_value_allowed_flag
+    br.read_ue(), br.read_ue()         # width / height in macroblocks
+    if br.read(2) not in (2, 3):       # frame_mbs_only (direct_8x8 either way)
+        return None
+    if br.read(1):                     # frame cropping
+        br.read_ue(), br.read_ue(), br.read_ue(), br.read_ue()
+    if not br.read(1):                 # vui_parameters_present_flag
+        return None
+    if br.read(1) and br.read(8) == 255:  # aspect ratio
+        br.read(32)
+    if br.read(1):                     # overscan
+        br.read(1)
+    if br.read(1):                     # video signal type
+        br.read(4)
+        if br.read(1):                 # colour description
+            br.read(24)
+    if br.read(1):                     # chroma sample location
+        br.read_ue(), br.read_ue()
+    if br.read(1):                     # timing
+        br.read(65)
+    end = 32 + br.pos
+    bits = "".join(f"{byte:08b}" for byte in sps)
+    # NAL HRD, VCL HRD and bitstream_restriction off (pic_struct_present either
+    # way), then the stop bit.
+    if bits[end:].rstrip("0") not in ("00001", "00101"):
+        return None
+    # NAL HRD: one CPB, and field lengths 24, 1 (cpb_removal_delay), 1
+    # (dpb_output_delay), 24. Then no VCL HRD, low_delay_hrd, pic_struct or
+    # bitstream_restriction, and the stop bit. No zero run here is long enough
+    # to need emulation prevention.
+    bits = (bits[:end] + "1" + "1" "0000" "0000" "1" "1" "0"
+            + "10111" "00000" "00000" "11000" + "0000" + "1")
+    bits += "0" * (-len(bits) % 8)
+    return int(bits, 2).to_bytes(len(bits) // 8, "big")
+
+
 # Hardware decoders to try per platform for H.264. Unlike Apple's HEVC RExt
 # 4:4:4 (which DXVA2/D3D11VA/VAAPI cannot decode, so the "HW" context silently
 # falls back to software), H.264 4:2:0 is the universally hardware-decodable
@@ -149,7 +212,8 @@ def _patch_avc_sps_dpb(sps: bytes) -> bytes:
 _H264_HWACCELS: dict[str, tuple[str, ...]] = {
     "darwin": ("videotoolbox",),
     "win32": ("d3d11va", "dxva2"),
-    "linux": ("vaapi", "cuda"),
+    # The PyPI PyAV wheel has no VAAPI, so Intel GPUs need Quick Sync there.
+    "linux": ("vaapi", "cuda", "qsv"),
     "*": (),
 }
 
@@ -205,7 +269,6 @@ def _nal_is_keyframe(nalu: bytes) -> bool:
     if t == 5:               # NAL_SLICE_IDR
         return True
     if t == 1:               # NAL_SLICE_NONIDR — intra if slice_type is I
-        from .bitstream import BitReader, remove_emulation_prevention
         try:
             br = BitReader(remove_emulation_prevention(nalu[1:]))
             br.read_ue()                  # first_mb_in_slice
@@ -274,6 +337,10 @@ class AvcDecoder:
         # break. Both paths set this per-decoder/session latch so the next
         # context rebuild uses software instead of retrying broken hardware.
         self._hw_failed: bool = False
+        # SPS/PPS to send in-band with a new Quick Sync context's first picture,
+        # and the SEI each of its pictures needs. Empty for other decoders.
+        self._qsv_params = b""
+        self._qsv_sei = b""
         self.nalu_counts_per_tile: list[dict[int, int]] = [
             {} for _ in range(num_tiles)
         ]
@@ -361,6 +428,8 @@ class AvcDecoder:
         self, hw_type: str, extradata: bytes,
     ) -> Optional[av.codec.context.CodecContext]:
         try:
+            if hw_type == "qsv":
+                return self._make_qsv_context()
             from av.codec.hwaccel import HWAccel
             # Keep D3D11 surfaces on the GPU until the next submission, so
             # PyAV does not synchronously download inside every decode call.
@@ -378,6 +447,49 @@ class AvcDecoder:
         except Exception as e:
             log.info("AVC hwaccel %s unavailable: %s", hw_type, e)
             return None
+
+    def _make_qsv_context(self) -> av.codec.context.CodecContext:
+        # Quick Sync is a decoder of its own, not a hwaccel of "h264". It takes
+        # the parameter sets in-band, and async_depth=1 makes it return each
+        # picture from the call that submitted it.
+        sps = _declare_pic_timing(self._patched_sps)
+        if sps is None:
+            raise ValueError("unexpected SPS layout")
+        c = av.CodecContext.create("h264_qsv", "r")
+        c.options = {"async_depth": "1"}
+        c.flags = _CODEC_FLAG_LOW_DELAY
+        c.open()
+        self._qsv_params = _NAL_START_CODE + sps + _NAL_START_CODE + self._pps
+        self._qsv_sei = _SHOW_NOW_SEI
+        return c
+
+    def _decode_first_qsv_locked(self, ctx, nalu: bytes, pts: int) -> list:
+        """Decode a new Quick Sync context's first picture, or redo it in software.
+
+        Opening h264_qsv succeeds without a usable GPU. Only the first picture
+        shows whether the driver supports this GPU and canvas size: it either
+        raises or returns nothing.
+        """
+        params, self._qsv_params = self._qsv_params, b""
+        try:
+            frames = ctx.decode(self._packet(
+                params + self._qsv_sei + _NAL_START_CODE + nalu, pts))
+            if frames:
+                return frames
+            reason = "no picture from the first intra frame"
+        except Exception as e:
+            reason = str(e)
+        self.mark_hwaccel_failed(reason)
+        self._codec = None
+        self._qsv_sei = b""
+        return self._ensure_codec_locked().decode(
+            self._packet(_NAL_START_CODE + nalu, pts))
+
+    @staticmethod
+    def _packet(data: bytes, pts: int) -> av.Packet:
+        pkt = av.Packet(data)
+        pkt.pts = pkt.dts = pts
+        return pkt
 
     @staticmethod
     def _make_sw_context(extradata: bytes) -> av.codec.context.CodecContext:
@@ -546,10 +658,7 @@ class AvcDecoder:
             if is_key:
                 for _t in range(self.num_tiles):
                     self._gate.mark_idr_observed(_t)
-            pkt = av.Packet(_NAL_START_CODE + nb)
             pts = self._next_pts
-            pkt.pts = pts
-            pkt.dts = pts
             self._next_pts += 1
             self._pts_to_tile[pts] = tile_idx
             self._pts_submit_t[pts] = _time.monotonic()
@@ -562,7 +671,11 @@ class AvcDecoder:
                     k: v for k, v in self._pts_submit_t.items() if k > cutoff
                 }
             try:
-                frames = ctx.decode(pkt)
+                if self._qsv_params:
+                    frames = self._decode_first_qsv_locked(ctx, nb, pts)
+                else:
+                    frames = ctx.decode(self._packet(
+                        self._qsv_sei + _NAL_START_CODE + nb, pts))
             except Exception:
                 # Decode raised → no frame will carry this pts; drop it so the
                 # map doesn't leak the in-flight entry.
@@ -801,6 +914,8 @@ class AvcDecoder:
             except Exception:
                 pass
             self._codec = None
+        self._qsv_params = b""
+        self._qsv_sei = b""
         self._pts_to_tile.clear()
         self._pts_submit_t.clear()
         self._dpb_ready = False
