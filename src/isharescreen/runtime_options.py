@@ -55,6 +55,7 @@ _CATALOG = (
     RuntimeOption("ISS_CLIP", "clipboard", "bidirectional clipboard synchronization (default on)", B),
     RuntimeOption("ISS_MEDIA_FEEDBACK", "media-feedback", "media feedback routing (default legacy)", choices=("legacy", "rr")),
     RuntimeOption("ISS_UDP_BIND_HOST", "udp-bind-host", "local address for UDP media sockets"),
+    RuntimeOption("ISS_SHARE_PORTS", "share-ports", "share the media ports with sessions to other Macs; every session needs it (Linux)", B),
     RuntimeOption("ISS_VIDEO_BITRATE_BPS", "video-bitrate-bps", "advertised video bandwidth cap in bits/s; 0 restores protocol defaults", number(0, 0xFFFFFFFF, integer=True)),
     RuntimeOption("ISS_TILES_PER_FRAME", "tiles-per-frame", "requested pictures per frame (browser default 1, otherwise 4)", number(1, 65535, integer=True)),
     RuntimeOption("ISS_LTRP", "ltrp", "HEVC long-term reference pictures (default on)", B),
@@ -105,8 +106,8 @@ _CATALOG = (
 # Keep normal CLI settings tied to user-visible behavior. Protocol experiments,
 # probe overrides, and per-subsystem diagnostics belong to the developer entry.
 _USER_FLAGS = frozenset({
-    "rctl", "rctl-bwe", "clipboard", "udp-bind-host", "video-bitrate-bps",
-    "vsync", "present-fps", "cursor-scale", "ctrl-as-cmd", "grab-keyboard",
+    "rctl", "rctl-bwe", "clipboard", "udp-bind-host", "share-ports",
+    "video-bitrate-bps", "vsync", "present-fps", "cursor-scale", "ctrl-as-cmd", "grab-keyboard",
     "scale-filter", "sharpen",
 })
 OPTIONS = tuple(o for o in _CATALOG if o.flag in _USER_FLAGS)

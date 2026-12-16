@@ -32,6 +32,7 @@ Boolean parameters accept both `--name` and `--no-name`.
 | `--rctl-bwe VALUE` | `ISS_RCTL_BWE` | fixed receiver bandwidth estimate in kbps (otherwise adaptive) |
 | `--clipboard` / `--no-clipboard` | `ISS_CLIP` | bidirectional clipboard synchronization (default on) |
 | `--udp-bind-host VALUE` | `ISS_UDP_BIND_HOST` | local address for UDP media sockets |
+| `--share-ports` / `--no-share-ports` | `ISS_SHARE_PORTS` | share the media ports with sessions to other Macs; every session needs it (Linux, default off) |
 | `--video-bitrate-bps VALUE` | `ISS_VIDEO_BITRATE_BPS` | advertised video bandwidth cap in bits/s; 0 restores protocol defaults |
 | `--vsync` / `--no-vsync` | `ISS_VSYNC` | desktop display synchronization (macOS default off, other platforms on) |
 | `--present-fps VALUE` | `ISS_PRESENT_FPS` | desktop redraw limit in frames/s (default 120) |
