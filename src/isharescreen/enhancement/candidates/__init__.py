@@ -6,7 +6,7 @@ assets; optional ML libraries are imported only when explicitly loading a model.
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 import hashlib
 import importlib
 import importlib.util
@@ -94,6 +94,84 @@ def availability(home: Path | None = None) -> list[dict]:
     return result
 
 
+class _DiscardedOptimizer:
+    """Inert stand-in for the pickled optimizer; its state is never used."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __setstate__(self, state):
+        pass
+
+
+def _load_quicksrnet_restricted(handle):
+    """Read the official QuickSRNet file without weights-only or open pickle.
+
+    PyTorch 2.10+ weights-only loading can no longer fill the optimizer's
+    ``defaultdict``, so the official file (already SHA256-verified by the
+    caller) is unpickled with an exact allowlist: plain containers and tensor
+    rebuilders resolve normally, and the optimizer becomes an inert object.
+    Anything else in the pickle is rejected.
+    """
+    import types
+
+    import torch
+
+    allowed = {
+        ("__builtin__", "dict"): dict,
+        ("builtins", "dict"): dict,
+        ("collections", "OrderedDict"): OrderedDict,
+        ("collections", "defaultdict"): defaultdict,
+        ("torch.optim.adam", "Adam"): _DiscardedOptimizer,
+        ("torch._utils", "_rebuild_tensor_v2"): torch._utils._rebuild_tensor_v2,
+        ("torch._utils", "_rebuild_parameter"): torch._utils._rebuild_parameter,
+        ("torch", "FloatStorage"): torch.FloatStorage,
+    }
+
+    class Unpickler(pickle.Unpickler):
+        def find_class(self, module, name):
+            try:
+                return allowed[(module, name)]
+            except KeyError:
+                raise pickle.UnpicklingError(
+                    f"QuickSRNet checkpoint references disallowed {module}.{name}"
+                ) from None
+
+    restricted = types.SimpleNamespace(
+        __name__="isharescreen_restricted_pickle",
+        Unpickler=Unpickler,
+        load=lambda f, **kw: Unpickler(f, **kw).load(),
+    )
+    state = torch.load(handle, map_location="cpu", weights_only=False,
+                       pickle_module=restricted)
+    if not isinstance(state, dict) or not isinstance(state.get("state_dict"), dict):
+        raise ValueError("QuickSRNet checkpoint has no state_dict")
+    return {"state_dict": state["state_dict"]}
+
+
+def _load_normalized_quicksrnet(spec, metadata_path, normalized_path):
+    """Tensor-only copy created by the verified loader, bound to the original."""
+    import torch
+
+    metadata = json.loads(metadata_path.read_text())
+    if (
+        metadata["original_sha256"] != spec["files"]["weights.pth"]["sha256"]
+        or sha256(normalized_path) != metadata["normalized_sha256"]
+    ):
+        raise ValueError("Normalized official checkpoint identity differs")
+    state = torch.load(normalized_path, map_location="cpu", weights_only=True)
+    identity = hashlib.sha256()
+    for name, value in sorted(state.items()):
+        if not isinstance(value, torch.Tensor):
+            raise ValueError("Normalized official checkpoint contains non-tensor data")
+        identity.update(name.encode())
+        identity.update(str(tuple(value.shape)).encode())
+        identity.update(value.detach().cpu().numpy().tobytes())
+    if identity.hexdigest() != metadata["tensor_sha256"]:
+        raise ValueError("Normalized official model parameters differ")
+    return state
+
+
 def load_network(key: str, home: Path | None = None):
     """Strict-load official weights before any deployment-only transformation."""
     import torch
@@ -124,24 +202,15 @@ def load_network(key: str, home: Path | None = None):
             normalized_path = normalized_home / "official-state.pt"
             if any(p.is_symlink() for p in (metadata_path, normalized_path)):
                 raise ValueError("Unsafe normalized official checkpoint")
-            metadata = json.loads(metadata_path.read_text())
-            if (
-                metadata["original_sha256"] != spec["files"]["weights.pth"]["sha256"]
-                or sha256(normalized_path) != metadata["normalized_sha256"]
-            ):
-                raise ValueError("Normalized official checkpoint identity differs")
-            state = torch.load(normalized_path, map_location="cpu", weights_only=True)
-            identity = hashlib.sha256()
-            for name, value in sorted(state.items()):
-                if not isinstance(value, torch.Tensor):
-                    raise ValueError(
-                        "Normalized official checkpoint contains non-tensor data"
-                    )
-                identity.update(name.encode())
-                identity.update(str(tuple(value.shape)).encode())
-                identity.update(value.detach().cpu().numpy().tobytes())
-            if identity.hexdigest() != metadata["tensor_sha256"]:
-                raise ValueError("Normalized official model parameters differ")
+            if not metadata_path.exists() and not normalized_path.exists():
+                # No normalized copy (e.g. a fresh Mac on current PyTorch,
+                # which can no longer create one through weights-only loading).
+                # Read the hash-verified original with an allowlist unpickler.
+                handle.seek(0)
+                state = _load_quicksrnet_restricted(handle)
+            else:
+                state = _load_normalized_quicksrnet(
+                    spec, metadata_path, normalized_path)
     if "state_dict" in state:
         state = state["state_dict"]
     state = {name.removeprefix("module."): value for name, value in state.items()}

@@ -246,6 +246,16 @@ verified against the SHA256, epoch and official initializer frozen in its plan:
   --checkpoints /path/to/checkpoints   # holds edsr.pt, imdn.pt, …
 ```
 
+The bundled copies in `weights/super_resolution/codescan-x2/` can be passed as
+`--checkpoints`. On current PyTorch (2.10+, e.g. a fresh macOS install), the
+official QuickSRNet file can no longer be read by weights-only loading because
+it pickles optimizer state; after its SHA256 check the loader reads it with an
+exact-allowlist unpickler that discards the optimizer, so no older-PyTorch
+`official-state.pt` conversion is needed. On an Apple M1 every PyTorch choice,
+pretrained and fine-tuned, runs on MPS (also in GPU-only mode); at 720p the
+lightweight models take ~60–110 ms per frame, EfRLFN ~1 s and EDSR/IMDN/SAFMN
+2–3 s, so only the lightweight models are interactive there.
+
 They appear as e.g. **EDSR - Fine-tuned ×2 (CodeSCAN, epoch 25)** and load
 exactly as the evaluator did: the official model, then a strict weight swap.
 
