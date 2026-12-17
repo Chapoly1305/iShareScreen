@@ -243,6 +243,12 @@ class _CursorImage:
 _PktTuple = tuple[int, bool, bytes]  # (seq, marker, payload)
 
 
+# After a layout event of unchanged size, check that media still arrives.
+# RTCP normally comes every second.
+_MEDIA_CHECK_DELAY_S = 3.0
+_MEDIA_STOPPED_S = 2.0
+
+
 class _PacketGroup(list):
     """Packet order plus constant-time duplicate/marker bookkeeping."""
     def __init__(self, packets=()):
@@ -419,6 +425,11 @@ class Session:
         # fires FIR storms during long static-screen periods where
         # Apple's encoder rate-controls down to zero.
         self._last_video_pkt_t: float = 0.0
+        # Same for the ctrl port. The host sends RTCP there every second even
+        # when the screen is static, so silence means the stream has stopped.
+        self._last_ctrl_pkt_t: float = 0.0
+        # When to check that media survived a layout event (0 = no check due).
+        self._media_check_t: float = 0.0
         # Per-tile loss counter (cumulative since session start). Lets
         # the profile log distinguish "tile went bad because we lost
         # packets" from "tile went bad with zero observed loss" — i.e.
@@ -3315,6 +3326,7 @@ class Session:
                 return
             self._rx_pkts_ctrl += 1
             self._rx_bytes_ctrl += len(pkt)
+            self._last_ctrl_pkt_t = time.monotonic()
             # Split the rtcp-muxed socket for diagnostics: RFC 5761 — a v2 packet
             # whose (marker-cleared) 2nd byte is 64..95 is RTCP (packet types
             # 200-207 map there); everything else is the host's audio RTP (PT
@@ -3683,6 +3695,11 @@ class Session:
                                     len(self._display_rects), cov_w, cov_h,
                                     bw, bh, max(0, bw - cov_w), max(0, bh - cov_h),
                                 )
+                        # A host can also stop media without a new size, e.g.
+                        # when the login window wakes from a blank display.
+                        self._media_check_t = (
+                            time.monotonic() + _MEDIA_CHECK_DELAY_S
+                            if had_canvas and not changed else 0.0)
                         if changed:
                             # Re-offer the media session (0x1c) below for EVERY
                             # codec. The server stops encoding after a geometry
@@ -3800,6 +3817,19 @@ class Session:
 
         # 3) Defer FIR to the TX thread.
         self._needs_post_layout_fir = True
+
+    def _restart_stopped_media(self) -> None:
+        """Re-offer the media session if a layout event of unchanged size
+        stopped it. Without this the window stays black until it is resized."""
+        now = time.monotonic()
+        if not self._media_check_t or now < self._media_check_t:
+            return
+        self._media_check_t = 0.0
+        last_media = max(self._last_ctrl_pkt_t, self._last_video_pkt_t)
+        if now - last_media > _MEDIA_STOPPED_S:
+            log.info("media stopped after a layout event; re-offering it")
+            self._send_cursor_rearm()
+            self._schedule_post_layout_arm()
 
     def _send_cursor_rearm(self) -> None:
         """Re-arm the daemon's TCP cursor pseudo-encoding (enc 1104) sender so
@@ -4050,6 +4080,7 @@ class Session:
             try:
                 self._send_heartbeat()
                 self._send_rr_and_maybe_sr()
+                self._restart_stopped_media()
                 if self._needs_post_layout_fir:
                     self._needs_post_layout_fir = False
                     self.request_fir()
