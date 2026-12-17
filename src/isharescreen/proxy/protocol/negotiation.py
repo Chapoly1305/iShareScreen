@@ -2,7 +2,7 @@
 
 Sequence (per Apple HP-mode RE):
     1. Open TCP, run version + security-types preamble
-    2. Auth: SRP with non-SRP RSA1+AES fallback, or explicit Kerberos
+    2. Auth: SRP, or explicit non-SRP RSA1+AES or Kerberos
     3. ClientInit + ServerInit
     4. Plaintext: ViewerInfo + Apple 0x12 follow-up
     5. Plaintext: VirtualDisplay + first SetEncodings
@@ -251,7 +251,7 @@ def _phase_auth(
     host: str, port: int, username: str, password: str, mode: str,
     recorder=None, *, krb_host="", krb_realm="", krb_principal="", krb_service="",
 ) -> tuple[socket.socket, bytes]:
-    """Open TCP, run auth (with fallback on AuthError), return live socket
+    """Open TCP, run auth (one retry on AuthError), return live socket
     and the 16-byte enc1103 master key."""
     if mode == "kerberos":
         from .kerberos import do_kerberos_auth
@@ -265,30 +265,19 @@ def _phase_auth(
             raise
     if mode not in ("srp", "nonsrp"):
         raise AuthError(f"Unknown authentication mode: {mode}")
-    primary, fallback = (
-        (do_srp_auth, do_nonsrp_auth) if mode == "srp"
-        else (do_nonsrp_auth, do_srp_auth)
-    )
-
-    sock = _open_socket_and_handshake(host, port, recorder)
-    try:
-        return sock, primary(sock, username, password)
-    except AuthError as e:
-        log.warning(
-            "%s failed (%s); falling back to %s",
-            primary.__name__, e, fallback.__name__,
-        )
-        sock.close()
-    except Exception:
-        sock.close()
-        raise
-
-    sock = _open_socket_and_handshake(host, port, recorder)
-    try:
-        return sock, fallback(sock, username, password)
-    except Exception:
-        sock.close()
-        raise
+    authenticate = do_srp_auth if mode == "srp" else do_nonsrp_auth
+    # A Mac sometimes rejects a correct login once, so try twice. Never switch
+    # methods: non-SRP would give the password to a server that refused SRP.
+    for attempt in (1, 2):
+        sock = _open_socket_and_handshake(host, port, recorder)
+        try:
+            return sock, authenticate(sock, username, password)
+        except Exception as e:
+            sock.close()
+            if attempt == 2 or not isinstance(e, AuthError):
+                raise
+            log.warning("login failed (%s); trying once more", e)
+    raise AssertionError("unreachable")
 
 
 # ── phase 2: ClientInit + ServerInit ──────────────────────────────────

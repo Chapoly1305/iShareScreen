@@ -8,7 +8,8 @@ stream cipher that follows.
 The SRP variant is the modern path used by macOS 15+. Verifier lookup is
 keyed on the username embedded in the RSA-encrypted modulus slot. The
 non-SRP path (auth type 0x21, the asyncvnc-style RSA1 challenge) works
-against every shipping macOS we've tested and is used as fallback.
+against every shipping macOS we've tested, but gives the password to whoever
+answers, so it is used only when asked for.
 
 Internals are decomposed into named phases per protocol step. Both
 `do_srp_auth` and `do_nonsrp_auth` are thin orchestrators.
@@ -44,6 +45,27 @@ _SRP_HASH_LEN = 64                  # SHA-512 output
 _SRP_MODULUS_LEN = 512              # 4096 bits / 8
 _SRP_PBKDF2_DK_LEN = 128            # bytes, per Apple's SASL srp.so
 _NONSRP_AES_KEY_LEN = 16
+# The only group accepted. With a modulus or generator of its own choosing, a
+# fake server could work out the session key or test passwords offline.
+_SRP_G = 5
+_SRP_N = bytes.fromhex(
+    "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74"
+    "020BBEA63B139B22514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F1437"
+    "4FE1356D6D51C245E485B576625E7EC6F44C42E9A637ED6B0BFF5CB6F406B7ED"
+    "EE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3DC2007CB8A163BF05"
+    "98DA48361C55D39A69163FA8FD24CF5F83655D23DCA3AD961C62F356208552BB"
+    "9ED529077096966D670C354E4ABC9804F1746C08CA18217C32905E462E36CE3B"
+    "E39E772C180E86039B2783A2EC07A28FB5C55DF06F4C52C9DE2BCBF695581718"
+    "3995497CEA956AE515D2261898FA051015728E5A8AAAC42DAD33170D04507A33"
+    "A85521ABDF1CBA64ECFB850458DBEF0A8AEA71575D060C7DB3970F85A6E1E4C7"
+    "ABF5AE8CDB0933D71E8C94E04A25619DCEE3D2261AD2EE6BF12FFA06D98A0864"
+    "D87602733EC86A64521F2B18177B200CBBE117577A615D6C770988C0BAD946E2"
+    "08E24FA074E5AB3143DB5BFCE0FD108E4B82D120A92108011A723C12A787E6D7"
+    "88719A10BDBA5B2699C327186AF4E23C1A946834B6150BDA2583E9CA2AD44CE8"
+    "DBBBC2DB04DE8EF92E8EFC141FBECAA6287C59474E6BC05D99B2964FA090C3A2"
+    "233BA186515BE7ED1F612970CEE2D7AFB81BDD762170481CD0069127D5B05AA9"
+    "93B4EA988D8FDDC186FFB7DC90A6C08F4DF435C934063199FFFFFFFFFFFFFFFF"
+)
 _RSA_MODULUS_PAYLOAD_LEN = 256      # encrypted block size for 2048-bit RSA
 _NONSRP_CRED_FIELD_LEN = 64         # ARD-style 64-byte slot per credential
 
@@ -112,7 +134,8 @@ def _read_nonsrp_result(sock: socket.socket) -> None:
 
 def do_nonsrp_auth(sock: socket.socket, username: str, password: str) -> bytes:
     """Asyncvnc-style RSA1+AES auth (RFB auth type 0x21). Returns the AES key,
-    which doubles as the enc1103 master key."""
+    which doubles as the enc1103 master key. The server's RSA key is not
+    verified, so an impostor would get the password."""
     server_pub = _rsa1_init(sock)
     aes_key = os.urandom(_NONSRP_AES_KEY_LEN)
     _send_nonsrp_credentials(sock, server_pub, aes_key, username, password)
@@ -178,7 +201,8 @@ def _read_srp_challenge(sock: socket.socket) -> _SrpChallenge:
     s2c1 = recv_exact(sock, s2c1_len)
     if s2c1_len < 1000:
         raise AuthError(
-            f"SRP challenge too short ({s2c1_len}B); server fell back to non-SRP path"
+            f"SRP challenge too short ({s2c1_len}B); the Mac may support only the "
+            "older login (--auth nonsrp), which can't verify the Mac"
         )
     return _parse_apple_srp_challenge(s2c1)
 
@@ -223,8 +247,10 @@ def _parse_apple_srp_challenge(s2c1: bytes) -> _SrpChallenge:
     p += 2
     cap = s2c1[p:p + cap_len]
 
-    if len(Nb) != _SRP_MODULUS_LEN:
-        raise AuthError(f"expected 4096-bit SRP modulus, got {len(Nb) * 8}-bit")
+    if Nb != _SRP_N or g != _SRP_G:
+        raise AuthError("server did not use the RFC 5054 4096-bit SRP group")
+    if int.from_bytes(Bb, "big") % int.from_bytes(Nb, "big") == 0:
+        raise AuthError("server sent an invalid SRP public value")
     # Apple's daemon sends ~10000-150000 iterations in practice. Cap
     # at 1M to bound PBKDF2 work and prevent a malicious server from
     # hanging the client on the password-stretching path.
@@ -326,16 +352,16 @@ def _send_srp_proof(
     sock.sendall(struct.pack(">I", 1076) + pay)
 
 
-def _read_srp_result(sock: socket.socket) -> None:
-    """Read M2 (server's proof of session-key knowledge) and the auth result.
-    We don't currently verify M2 — server's auth_result is canonical for
-    pass/fail. M2 verification would catch a server impersonation at the
-    SRP layer; worth adding later, not security-critical for pass/fail."""
+def _read_srp_result(sock: socket.socket, proof: _SrpProof) -> None:
+    """Read the auth result and check M2 = H(A || M1 || K), the server's proof
+    that it knows the account's password verifier."""
     m2_len = struct.unpack(">I", recv_exact(sock, 4))[0]
-    recv_exact(sock, m2_len)  # M2; not verified
+    msg = recv_exact(sock, m2_len)
     result = struct.unpack(">I", recv_exact(sock, 4))[0]
     if result != 0:
         raise AuthError(f"SRP auth rejected: result={result}")
+    if hashlib.sha512(proof.Ab + proof.M1 + proof.K).digest() not in msg:
+        raise AuthError("could not verify the Mac: its SRP proof is missing or wrong")
 
 
 def do_srp_auth(sock: socket.socket, username: str, password: str) -> bytes:
@@ -351,8 +377,8 @@ def do_srp_auth(sock: socket.socket, username: str, password: str) -> bytes:
     challenge = _read_srp_challenge(sock)
     proof = _solve_srp(challenge, password)
     _send_srp_proof(sock, challenge, proof)
-    _read_srp_result(sock)
-    log.info("AUTH OK (SRP)")
+    _read_srp_result(sock, proof)
+    log.info("AUTH OK (SRP), Mac verified")
     return hashlib.sha256(proof.K).digest()[:16]
 
 

@@ -110,7 +110,8 @@ def _make_parser() -> argparse.ArgumentParser:
     g.add_argument("--port", type=int, default=5900, help="TCP port (default 5900)")
     g.add_argument(
         "--auth", choices=("srp", "nonsrp", "kerberos"), default="srp",
-        help="srp (default), nonsrp, or kerberos (cached tickets; no password fallback)",
+        help="srp (default), nonsrp (older; gives the password to whoever answers, "
+             "so only for a Mac without srp), or kerberos (cached tickets; no password fallback)",
     )
     g.add_argument("--krb-realm", default="", help="Kerberos realm; omitted = discover the target Mac's LKDC realm")
     g.add_argument("--krb-principal", default="", help="Kerberos client principal; defaults to user[@realm]")
