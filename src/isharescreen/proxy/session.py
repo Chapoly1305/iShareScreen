@@ -259,6 +259,29 @@ class _PacketGroup(list):
 
 # ── Session ──────────────────────────────────────────────────────────
 
+class _PeerUdpSocket(socket.socket):
+    """A media socket connected to one Mac (see ``Session._bind_udp``).
+
+    Firewall punches sent before the Mac listens are answered with an ICMP
+    "port unreachable". Linux reports that on the next call to a connected
+    socket, where the receive loops would take it for a closed socket.
+    """
+
+    def recvfrom(self, *args):
+        while True:
+            try:
+                return super().recvfrom(*args)
+            except ConnectionRefusedError:
+                pass
+
+    def sendto(self, *args):
+        while True:
+            try:
+                return super().sendto(*args)
+            except ConnectionRefusedError:
+                pass
+
+
 class Session:
     """Connection + decode pipeline for one Apple HP screen-share session."""
 
@@ -1021,8 +1044,12 @@ class Session:
         # without a clash — the ports stay default (they're symmetric with the
         # server's), only the local interface narrows.
         bind_host = cfg.udp_bind_host or os.environ.get("ISS_UDP_BIND_HOST", "")
-        self._sock_ctrl = self._bind_udp(bind_host, ctrl_port)
-        self._sock_video = self._bind_udp(bind_host, video_port)
+        # With ISS_SHARE_PORTS, sessions to other Macs may use the same ports.
+        share_ports = (sys.platform == "linux"
+                       and os.environ.get("ISS_SHARE_PORTS") == "1")
+        peer = self._dest_host if share_ports else ""
+        self._sock_ctrl = self._bind_udp(bind_host, ctrl_port, peer)
+        self._sock_video = self._bind_udp(bind_host, video_port, peer)
         # Tap the media sockets so SRTP RTP/RTCP (and our heartbeats /
         # firewall punches) land in the capture alongside the TCP control
         # stream. The tap is a transparent proxy — every other socket call
@@ -4872,8 +4899,9 @@ class Session:
             stop.wait(0.1)
 
     @staticmethod
-    def _bind_udp(host: str, port: int) -> socket.socket:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    def _bind_udp(host: str, port: int, peer: str = "") -> socket.socket:
+        s = (_PeerUdpSocket if peer else socket.socket)(
+            socket.AF_INET, socket.SOCK_DGRAM)
         # No SO_REUSEADDR: with it, a second iss on this machine binds the
         # same media ports and the kernel delivers each datagram to only one
         # socket, so both sessions' streams mix in one client and it decodes
@@ -4886,15 +4914,24 @@ class Session:
         except OSError:
             pass
         try:
+            if peer:
+                # Hosts always send to these ports, so sessions to two Macs
+                # must share them. Connecting each socket to its own Mac makes
+                # Linux deliver only that Mac's packets to it. Port 0 leaves
+                # the Mac's source port open.
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
             s.bind((host, port))
+            if peer:
+                s.connect((peer, 0))
         except OSError as e:
             s.close()
             if e.errno == errno.EADDRINUSE:
                 raise RuntimeError(
                     f"UDP port {port} is already in use — another iss session "
                     "(or screen-sharing client) on this machine is connected. "
-                    "Close it first, or set ISS_UDP_BIND_HOST to a different "
-                    "local interface address."
+                    "Close it first, set ISS_UDP_BIND_HOST to a different "
+                    "local interface address, or (Linux) start every session "
+                    "with --share-ports to connect to different Macs at once."
                 ) from e
             raise
         return s
