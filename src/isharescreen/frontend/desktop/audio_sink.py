@@ -28,12 +28,13 @@ thread, and a long audio backlog NEVER produces a delayed flood.
 
 Latency budget on macOS CoreAudio @ blocksize=240, latency='low':
 ~10 ms output buffer + 40 ms jitter target = ~50 ms steady-state
-end-to-end. Windows WASAPI shared mode adds ~5-10 ms on top; Linux
-ALSA-via-PipeWire is in the same range.
+end-to-end. Windows WASAPI shared mode adds ~5-10 ms on top; Linux asks
+for a 50 ms device buffer (see `_DEVICE_LATENCY`).
 """
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
 from collections import deque
@@ -58,6 +59,11 @@ SLACK_LATE_S = 0.060
 # PortAudio block size in frames. 240 @ 48 kHz = 5 ms. Smaller blocks
 # = lower output latency at the cost of more callback wake-ups.
 DEFAULT_BLOCKSIZE = 240
+# Output latency to ask PortAudio for. On Linux "low" is a 10 ms device
+# buffer. While video is decoding, the Python callback (due every 5 ms)
+# can come 12-19 ms apart, which empties that buffer. Playback then falls
+# behind and the callback drops late chunks, heard as regular chops.
+_DEVICE_LATENCY = 0.05 if sys.platform == "linux" else "low"
 # Max chunks queued before we start dropping at the tail in `feed()`.
 # Sized at 50 × ~10 ms ≈ 500 ms — far above JITTER_TARGET_S, so the
 # normal callback-side drop path handles steady-state pressure;
@@ -121,7 +127,7 @@ class AudioSink:
             channels=channels,
             dtype="float32",
             blocksize=blocksize,
-            latency="low",
+            latency=_DEVICE_LATENCY,
             callback=self._cb,
         )
         self._started = False
