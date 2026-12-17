@@ -57,3 +57,22 @@ def test_uses_the_address_when_local_names_do_not_resolve(monkeypatch):
 def test_no_discovery_is_an_empty_list(monkeypatch, module):
     monkeypatch.setitem(sys.modules, "zeroconf", module)
     assert discover.find_macs(0) == []
+
+
+def test_mac_names_are_not_served_as_a_web_page(monkeypatch):
+    import http.server
+    import threading
+    import urllib.request
+    from isharescreen.gui import connect, discover
+
+    monkeypatch.setattr(discover, "find_macs", lambda: [{"name": "<script>1</script>"}])
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), connect._Handler)
+    monkeypatch.setattr(connect, "_GUI_PORT", server.server_address[1])
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{server.server_address[1]}/macs") as reply:
+            assert reply.headers["Content-Type"] == "application/json"
+            assert reply.headers["X-Content-Type-Options"] == "nosniff"
+    finally:
+        server.shutdown()
+        server.server_close()
