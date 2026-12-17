@@ -1,8 +1,11 @@
 """Geometry recovery regressions for AVC dynamic resize and layout gaps."""
 from __future__ import annotations
 
+import struct
 import threading
 import types
+
+import pytest
 
 from isharescreen.proxy.protocol.rfb import DisplayRect
 from isharescreen.proxy.session import Session
@@ -64,3 +67,34 @@ def test_avc_resize_drops_slices_until_new_avcc_arrives(monkeypatch) -> None:
 
     assert session._avc_needs_reconfig is True
     assert key not in session._pending_groups
+
+
+@pytest.mark.parametrize("size, last_packet, immediate, later", [
+    ((1920, 1080), 100.2, 0, 1),  # media stops as the display wakes
+    ((1920, 1080), 60.0, 0, 1),   # media had stopped earlier
+    ((1920, 1080), 102.9, 0, 0),  # login or lock, media keeps running
+    ((1280, 720), 100.2, 1, 0),   # resize re-offers at once, and only once
+])
+def test_media_stopped_by_a_layout_event_is_offered_again(
+        monkeypatch, size, last_packet, immediate, later) -> None:
+    session = _bare_geometry_session((1920, 1080), [])
+    session._input = None
+    session._video_codec = "avc"
+    session._last_video_pkt_t = 0.0
+    offers = []
+    monkeypatch.setattr(
+        session, "_schedule_post_layout_arm", lambda: offers.append(1))
+    now = [100.0]
+    monkeypatch.setattr(session_mod.time, "monotonic", lambda: now[0])
+
+    body = struct.pack(">5H", 0, *size, *size)
+    session._handle_fbu(
+        struct.pack(">BBH", 0, 0, 1) + struct.pack(">4Hi", 0, 0, 0, 0, 0x451)
+        + struct.pack(">H", len(body)) + body)
+    session._last_ctrl_pkt_t = last_packet
+    session._restart_stopped_media()
+    assert len(offers) == immediate
+
+    for now[0] in (103.1, 103.6, 110.0):
+        session._restart_stopped_media()
+    assert len(offers) == immediate + later
