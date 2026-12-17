@@ -16,10 +16,17 @@
  .hint { color:#9aa0a6; font-size:13px; line-height:1.5; }
  .secondary { width:auto; padding:8px 12px; background:#2b2d31; font-size:13px; }
  input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible { outline:2px solid #8cb5ff; outline-offset:3px; }
+ .macs { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 6px; }
+ .macs button { width:auto; margin:0; padding:8px 14px; background:#2b2d31; border:1px solid #3a3d42; font-size:14px; text-align:left; }
+ .macs button:hover,.macs button[aria-pressed=true] { border-color:#4f8cff; background:#34373c; }
+ .macs small { display:block; color:#9aa0a6; font-weight:400; font-size:12px; }
  @media(max-width:540px) { .grid { grid-template-columns:1fr; } .card { padding:22px; } }
 </style></head><body>
  <form class="card" method="post" action="/connect" onsubmit="return prepVideo()">
   <h1>iShareScreen</h1><p class="sub">Your Mac, wherever you work.</p>
+  <div class="macs" id="macs" role="group" aria-label="Your Macs"></div>
+  <p class="hint" id="macs-status" role="status">Looking for Macs on your network…</p>
+  <button type="button" class="secondary" id="forget-mac" style="margin:0 0 16px" hidden>Remove this Mac from the list</button>
   <label>Host</label><input type="text" name="host" required placeholder="Mac hostname or IP" value="__HOST__" autofocus>
   <label>User</label><input type="text" name="user" required placeholder="macOS account" value="__USER__">
   <label>Password</label><input type="password" name="password" placeholder="Leave blank to use saved password" autocomplete="current-password">
@@ -100,9 +107,20 @@
    document.getElementById('bandwidth-value').value=label;
    slider.setAttribute('aria-valuetext',label);
  }
- function saveSettings(){
+ function readSettings(){
    const settings = {};
    for(const name of fields){const el=form.elements[name]; settings[name]=el.type==='checkbox'?el.checked:el.value;}
+   return settings;
+ }
+ function applySettings(saved){
+   for(const name of fields){
+     const el=form.elements[name], value=saved[name];
+     if(el.type==='checkbox'){if(typeof value==='boolean')el.checked=value;}
+     else if(typeof value==='string' && (el.tagName!=='SELECT'||Array.from(el.options).some(o=>o.value===value&&!o.disabled)))el.value=value;
+   }
+ }
+ function saveSettings(){
+   const settings = readSettings();
    settings.authDefaultsVersion=1;
    settings.advanced=document.getElementById('advanced').open;
    try {localStorage.setItem(storageKey,JSON.stringify(settings)); status.textContent='Settings saved in this browser. Passwords are never saved here.';}
@@ -111,11 +129,7 @@
  try {
    const saved=JSON.parse(localStorage.getItem(storageKey)||'null');
    if(saved && typeof saved==='object'){
-     for(const name of fields){
-       const el=form.elements[name], value=saved[name];
-       if(el.type==='checkbox'){if(typeof value==='boolean')el.checked=value;}
-       else if(typeof value==='string' && (el.tagName!=='SELECT'||Array.from(el.options).some(o=>o.value===value&&!o.disabled)))el.value=value;
-     }
+     applySettings(saved);
      // Migrate the previous experimental Kerberos default once. Later
      // explicit authentication selections continue to be remembered.
      if(saved.authDefaultsVersion!==1)form.elements.auth.value='srp';
@@ -147,6 +161,51 @@
    form.elements.auth.value='__DEFAULT_AUTH__';form.elements.remember_password.checked=false;
    document.getElementById('advanced').open=false;updateVideo();saveSettings();
  });
+ // Your Macs: every Mac connected to from this browser, each with its own
+ // settings, plus any others found on the network. Names come from the network,
+ // so they are only ever shown as text.
+ const macsKey = 'isharescreen.macs.v1';
+ let savedMacs = {}, foundMacs = [];
+ try {savedMacs=JSON.parse(localStorage.getItem(macsKey)||'{}')||{};} catch(e){}
+ function storeMacs(){try{localStorage.setItem(macsKey,JSON.stringify(savedMacs));}catch(e){}}
+ // A Mac on Wi-Fi and Ethernet has an address for each.
+ function findMac(host){return foundMacs.find(m=>m.host===host||m.addresses.includes(host));}
+ function showMacs(){
+   const list=document.getElementById('macs'), current=form.elements.host.value.trim();
+   list.replaceChildren();
+   const entries=Object.entries(savedMacs).map(([host,mac])=>({host,name:mac.name||host,settings:mac.settings,note:findMac(host)?'Saved, on this network':'Saved'}));
+   const known=new Set(Object.keys(savedMacs).map(findMac));
+   for(const m of foundMacs) if(!known.has(m)) entries.push({host:m.host,name:m.name,settings:{host:m.host,port:String(m.port)},note:'Found on this network'});
+   for(const mac of entries){
+     const button=document.createElement('button'), note=document.createElement('small');
+     button.type='button';button.textContent=mac.name;note.textContent=mac.note;button.title=mac.host;button.append(note);
+     button.setAttribute('aria-pressed',String(mac.host===current));
+     button.addEventListener('click',()=>{
+       // Enable every option first, so a saved choice isn't skipped because the
+       // previous Mac's settings ruled it out.
+       for(const option of form.querySelectorAll('option'))option.disabled=false;
+       applySettings(mac.settings);form.elements.password.value='';
+       updateVideo();saveSettings();showMacs();
+       form.elements[form.elements.user.value?'password':'user'].focus();
+     });
+     list.append(button);
+   }
+   document.getElementById('forget-mac').hidden=!Object.hasOwn(savedMacs,current);
+ }
+ function rememberMac(){
+   const settings=readSettings(), host=settings.host.trim();
+   const found=findMac(host);
+   savedMacs[host]={name:found?found.name:(Object.hasOwn(savedMacs,host)?savedMacs[host].name:host),settings};
+   storeMacs();
+ }
+ document.getElementById('forget-mac').addEventListener('click',()=>{
+   delete savedMacs[form.elements.host.value.trim()];storeMacs();showMacs();
+ });
+ form.elements.host.addEventListener('input',showMacs);
+ showMacs();
+ fetch('/macs',{cache:'no-store'}).then(r=>r.json()).then(macs=>{foundMacs=macs;showMacs();}).catch(()=>{}).finally(()=>{
+   document.getElementById('macs-status').textContent=foundMacs.length?'Each Mac keeps the settings you last connected with.':'No Macs found on this network. Enter a hostname or IP below.';
+ });
  // Associate every field with its visible label for keyboard and screen-reader use.
  for(const el of form.querySelectorAll('input,select')){
    if(!el.id)el.id='field-'+el.name;
@@ -166,6 +225,6 @@
  // popup-block) — but the URL doesn't exist yet, so point it at a local
  // "Connecting…" page that polls for the real URL and redirects itself. Only
  // for the browser frontend; the desktop frontend has no video page.
- function prepVideo(){ saveSettings(); try{ var f=document.querySelector('[name=frontend]');
+ function prepVideo(){ saveSettings(); rememberMac(); try{ var f=document.querySelector('[name=frontend]');
    if(f&&f.value==='browser') window.open('/video-wait','_blank'); }catch(e){} return true; }
  </script></body></html>

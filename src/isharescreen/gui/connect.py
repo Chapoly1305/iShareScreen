@@ -10,7 +10,8 @@ A small local web server that is the iss control surface:
    stream, plus a selectable log — all streamed to the browser over SSE.
 
 The video opens separately (a native window for ``--frontend desktop``, or
-iss's own browser tab for ``--frontend browser``). Zero extra dependencies.
+iss's own browser tab for ``--frontend browser``). The server itself needs no
+extra dependencies; the list of Macs on the network uses ``zeroconf``.
 """
 from __future__ import annotations
 
@@ -718,9 +719,11 @@ def _dash_page() -> bytes:
 
 # ── server ─────────────────────────────────────────────────────────────
 class _Handler(http.server.BaseHTTPRequestHandler):
-    def _html(self, body: bytes, status: int = 200) -> None:
+    def _html(self, body: bytes, status: int = 200,
+              content_type: str = "text/html; charset=utf-8") -> None:
         self.send_response(status)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Type", content_type)
+        self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -743,12 +746,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             self._html(_form_page())
         elif self.path == "/dashboard":
             self._html(_dash_page())
+        elif self.path == "/macs":
+            from isharescreen.gui.discover import find_macs
+            self._html(json.dumps(find_macs()).encode(), content_type="application/json")
         elif self.path == "/events":
             self._sse()
         elif self.path == "/video-wait":
             self._html(_VIDEO_WAIT.encode("utf-8"))
         elif self.path == "/video-url":
-            self._html(json.dumps({"url": _VIDEO_URL}).encode())
+            self._html(json.dumps({"url": _VIDEO_URL}).encode(), content_type="application/json")
         else:
             self._html(b"not found", 404)
 
