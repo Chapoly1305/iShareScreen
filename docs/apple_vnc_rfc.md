@@ -4,7 +4,7 @@
 
 This document is an **experimental, reverse-engineered project specification**. It is not an IETF standard, is not published or endorsed by Apple, and carries no standards-track status. It describes the observed and inferred behavior of Apple's macOS Screen Sharing high-performance VNC extension for the purpose of building an interoperable third-party client.
 
-The specification is derived from packet captures, runtime instrumentation, static analysis of the server components, and an interoperable client implementation. Fields and behaviors that are not yet established are marked explicitly as **revision gaps** or as **implementation-defined**.
+The specification is derived from packet captures, runtime instrumentation, static analysis of the server components, and an interoperable client implementation. The implementation was reviewed through iShareScreen `myMain` commit `2c9de50`. The capture, static analysis and client behavior cited below have different coverage. Fields and behaviors that are not yet established are marked explicitly as **revision gaps** or as **implementation-defined**.
 
 ## Abstract
 
@@ -16,11 +16,11 @@ Major features:
 - a post-authentication rekey message (`EncodeEncryptionInfo`, encoding `0x44f`) that activates an AES-128-CBC control record layer with a SHA-1 integrity trailer;
 - a virtual-display configuration model carried by Apple control messages;
 - vendor framebuffer-update encodings for cursor, layout, keyboard, device, and media-initialization metadata, plus Apple still-image codecs;
-- an optional **Adaptive media** transport: HEVC video and AAC audio over SRTP/UDP, keyed in-band through the encrypted control channel.
+- an optional **Adaptive media** transport: HEVC or H.264 video and AAC audio over SRTP/UDP, keyed in-band through the encrypted control channel.
 
 ## 1. Introduction
 
-The Apple VNC high-performance extension augments a standard RFB session. After the RFB version exchange and Apple authentication, the session transitions through a cleartext Apple prelude into an encrypted record layer, configures a virtual display, and then operates in a steady state that may deliver content as RFB framebuffer rectangles, Apple still-image codec rectangles, or — when Adaptive media mode is negotiated — compressed HEVC/AAC over a separate SRTP/UDP transport.
+The Apple VNC high-performance extension augments a standard RFB session. After the RFB version exchange and Apple authentication, the session transitions through a cleartext Apple prelude into an encrypted record layer, configures a virtual display, and then operates in a steady state that may deliver content as RFB framebuffer rectangles, Apple still-image codec rectangles, or — when Adaptive media mode is negotiated — compressed video (HEVC or H.264) and AAC audio over a separate SRTP/UDP transport.
 
 High-performance mode is a **session property**, not an **authentication property**. A conforming implementation MUST NOT infer high-performance capability, media capability, or any session class from the selected authentication branch. The same high-performance session behavior is reachable through more than one authentication branch.
 
@@ -45,7 +45,7 @@ Normative requirement language in this document constrains behavior **required f
 - **encrypted preface**: the first client control messages carried inside the record layer (§6.5).
 - **virtual display**: a server-side synthetic display created for the session.
 - **high-performance mode**: the Apple session mode associated with virtual-display behavior, low-latency handling, and optional media-path negotiation.
-- **Adaptive media mode**: the high-performance sub-mode in which visible content is delivered as compressed HEVC/AAC over SRTP/UDP (§10).
+- **Adaptive media mode**: the high-performance sub-mode in which visible content is delivered as compressed video (HEVC or H.264) and AAC audio over SRTP/UDP (§10).
 - **grammar atom**: a notation token used in the authentication grammar (§2.5).
 
 ### 2.4 Message Specification Template
@@ -73,8 +73,8 @@ These atoms describe the Apple SRP branches (auth types `33` and `36`).
 
 A high-performance session proceeds through the following stages. The macro order is fixed; one intra-stage interleave is noted in §3.3.
 
-1. RFB version negotiation (§4.1.3)
-2. security-type negotiation (§4.1.4–§4.1.5)
+1. RFB version negotiation (§4.1.2)
+2. security-type negotiation (§4.1.3–§4.1.4)
 3. selected authentication branch (§4.2)
 4. SecurityResult (§4.2; per-branch)
 5. ClientInit / ServerInit (§5.2–§5.3)
@@ -113,9 +113,9 @@ The client requests and renders; the server authenticates and delivers updates. 
 
 - framebuffer-backed virtual-display session;
 - high-performance session with media-init signaling that remains on the framebuffer path;
-- Adaptive media session (compressed HEVC/AAC over SRTP/UDP, §10).
+- Adaptive media session carrying HEVC or H.264 video and AAC audio over SRTP/UDP (§10).
 
-Media-init signaling (advertising encoding `0x3f2`, §8.8) MUST NOT be treated as proof that visible content has switched to compressed media; the content switch is gated on the `0x1c` MediaStreamOptions exchange (§10.6).
+Media-init signaling (advertising encoding `0x3f2`, §8.8) MUST NOT be treated as proof that visible content has switched to compressed media; the content switch is gated on the `0x1c` MediaStreamOptions exchange (§10.3).
 
 ## 4. Authentication
 
@@ -296,6 +296,12 @@ After `SecurityResult = 0`, the session performs standard RFB initialization (Cl
 - **Direction**: server→client. **Framing**: standard RFB ServerInit (`u16 width`, `u16 height`, 16-byte pixel format, `u32 name_len`, name).
 - The name field MAY carry a vendor-specific value; clients MUST tolerate any name. **Receiver**: parse and use width/height/pixel-format for framebuffer setup.
 
+### 5.3.1 Optional SessionSelect
+
+A host can send a cleartext SessionSelect prompt after ServerInit when a different account owns the console. The prompt recognized by iShareScreen is 76 bytes, with marker `00 4a 00 01`, a big-endian command mask at offset 4, and a NUL-terminated console account name starting at offset 12.
+
+The client sends a big-endian 16-bit length followed by a version-2 response. Command 0 requests console sharing and waits for the console user's approval. Command 2 requests a separate user session, carries protected account credentials, and uses the alternate-user display configuration after the acknowledgement. iShareScreen reopens and authenticates a fresh TCP connection for the command-2 flow, following the recorded native sequence. The full acknowledgement schema and other commands remain uncharacterized. [Client handshake](../src/isharescreen/proxy/protocol/negotiation.py)
+
 ### 5.4 Cleartext Apple Prelude
 
 Native order: ViewerInfo (§5.5) → SetEncryption(command=1) (§5.6) → SetMode (§5.7) → SetEncryption(command=2) (§5.6). All four precede the first encrypted record; the server's rekey MAY arrive mid-prelude (§3.3). SetMode is **OPTIONAL** (§5.7): the reference client omits it and the server still proceeds, so a conforming client MAY emit just ViewerInfo → SetEncryption(1) → SetEncryption(2).
@@ -360,6 +366,7 @@ After `0x44f`, both endpoints use AES-128-CBC with the rekey-distributed key and
 `u16 body_len || byte[body_len] body || byte[filler_len] filler || byte[20] integrity`, where `filler_len = (-(2 + body_len + 20)) mod 16` (minimal padding to a 16-byte multiple). This holds byte-exact across all captured records.
 
 - **Filler value**: filler bytes are **random** (not derived from the body; specifically not a repeat of the preceding byte). Receivers MUST NOT validate filler contents. Senders MAY emit zero or random filler (implementation-defined).
+- **Maximum size**: `ciphertext_len` is a `u16` and a multiple of 16, so it is at most **65520**. A record therefore carries at most `65520 − 2 − 20` = **65498** body bytes. A sender MUST NOT emit a larger body. Both length fields would wrap, and the encryption state for the failed record must not advance. iShareScreen checks every record in a batch before encrypting any of them. [Record layer](../src/isharescreen/proxy/protocol/enc1103.py)
 
 #### 6.4.3 CBC State
 
@@ -376,6 +383,8 @@ Independent `u32` send and receive counters, each starting at 0 and incrementing
 #### 6.4.6 Message Boundaries
 
 For client→server control and small server messages, **one record carries exactly one higher-level message**; `body_len` delimits that single message. Large server payloads (e.g. zlib framebuffer rectangles) MAY span **consecutive** records; the higher-level payload is reassembled by concatenating successive record bodies in order. The record layer does **not** multiplex independent messages within one record and does not fragment a small control message across records. A client MUST treat `body_len` as the exact length of the record's body and MUST reassemble large server payloads by concatenation in record order.
+
+Whether the daemon reassembles a **client→server** message split across records is a **revision gap**. A client→server message larger than one record body (§6.4.2) has no established encoding. iShareScreen does not send such a message. It skips an outbound `0x1f` clipboard (§8.2.1) that does not fit in one record.
 
 ### 6.5 Encrypted Preface
 
@@ -483,6 +492,10 @@ The legacy unencrypted `0x05` path in this daemon only special-cases
 `0x08`/`0x10` as scroll events. Horizontal scrolling uses the encrypted
 `0x10` path used by High Performance sessions.
 
+#### 8.1.2 Keysyms Outside Latin-1
+
+Characters up to U+00FF use their code point as the keysym. For other characters, X11 defines Unicode keysyms of the form `0x01000000 + code point`. The iShareScreen browser viewer sends that form. The desktop viewer still sends the raw code point. Whether `screensharingd` accepts either form for characters above U+00FF has **not been tested** against a host, and remains a revision gap. A client can avoid the question for composed characters: send the base key while forwarding the Option modifier, and the host composes the character itself. The browser viewer does this for macOS Option combinations. [Browser viewer](../src/isharescreen/frontend/wt/static/viewer.js), [Desktop keymap](../src/isharescreen/frontend/desktop/keymap.py)
+
 ### 8.2 Client-to-Server Message Registry
 
 | Opcode | Name | Phase | Status |
@@ -494,11 +507,12 @@ The legacy unencrypted `0x05` path in this daemon only special-cases
 | `0x09` | AutoFrameBufferUpdate | steady | §8.11 |
 | `0x0a` | SetMode | prelude | §5.7 |
 | `0x0d` | SetDisplayMessage | preface/steady | §7.4 |
-| `0x10` | EncryptedInputEvent | steady | 2-byte header + a 16-byte AES block (decrypted in place with the session ECB cryptor); a `0xff` marker byte selects the event: keyboard (`keysym u32`, down-flag) or pointer (button/scroll mask, x/y). `HandleEncryptedEventMessage`. |
+| `0x10` | EncryptedInputEvent | steady | 2-byte header + a 16-byte AES block (decrypted in place with the session ECB cryptor); a `0xff` marker byte selects the event: keyboard (`keysym u32`, down-flag) or pointer (button/scroll mask, x/y). `HandleEncryptedEventMessage`. Keysyms are X11. The daemon maps `Meta_L`/`Meta_R` (`0xffe7`/`0xffe8`) to Option and `Alt_L`/`Alt_R` (`0xffe9`/`0xffea`) to Command. Host handling of characters above U+00FF is a revision gap (§8.1.2). |
 | `0x12` | SetEncryptionMessage | prelude | §5.6 |
 | `0x15` | AutoPasteboard | steady | §8.12 |
-| `0x1c` | MediaStreamOptions | steady | **Partially specified / experimental** — §10.6; full schema a **revision gap** |
+| `0x1c` | MediaStreamOptions | steady | **Partially specified / experimental** — §10.3; full schema a **revision gap** |
 | `0x1d` | SetDisplayConfiguration | preface | §7.1 |
+| `0x1f` | ClipboardSend (client→server) | steady | Same framing as the server→client message (§8.2.1); must fit in one record (§6.4.2) |
 | `0x21` | ViewerInfo | prelude | §5.5 |
 | `0x1a` | SetKeyboardInputSource (client→server) | steady | `u8 0x1a || u16 size || u16 message_version || u16 id_len || u8[id_len] source_id`; forwarded to the Agent (`SSAgent_SetKeyboardSourceID_rpc`). Carries the source-ID **string only — no flags**. The `keyboard_input_flags` echoed in `0x455` are **Agent-originated** (set via `SSDaemon_KeyboardInputSource`), opaque to `screensharingd`; their bit meanings remain a revision gap (§8.6). |
 
@@ -513,6 +527,8 @@ Beyond the framebuffer-update encodings (§8.13), the server sends a few **contr
 
 Corresponding **client→server** control messages absent from §8.2: `0x06` ClientCutText (standard RFB, latin-1 text out) and `0x0b` ClipboardFetch (requests the full pasteboard after a `0x14 cmd=2`).
 
+**Client→server `0x1f`.** The daemon's `HandleViewerClipboardSend` also accepts `0x1f` from the viewer, with the same 16-byte header and inner archive. iShareScreen sends local text this way: one `public.utf8-plain-text` item, `promise = 0`, compressed with a `Z_SYNC_FLUSH` zlib stream. `0x06` writes only the legacy Pasteboard Manager scrap, so modern apps that read `NSPasteboard` cannot paste its text. `0x1f` places a proper UTF-8 flavor on the host pasteboard. Unlike the server→client direction, iShareScreen sends the whole message in **one record**. A message larger than 65498 bytes after compression (§6.4.2) is not sent. Whether the daemon accepts a client→server `0x1f` split across records is a revision gap (§6.4.6). [Clipboard messages](../src/isharescreen/proxy/protocol/clipboard.py), [Input controller](../src/isharescreen/proxy/input.py)
+
 ### 8.3 CursorImage (`0x450`)
 
 - **Direction**: server→client. **Transport**: framebuffer-update rectangle. **Receiver behavior: render** (cursor pixmap). Encoder `EncodeCursorImageWithAlpha` (`0x100019aa8`). The rectangle header carries the cursor geometry (`x` = hotspot-x, `y` = hotspot-y, `w`/`h` = cursor size, per the RFB cursor convention); the payload is `u32 cache_id || u32 compressed_len || zlib_payload`. *(Confirmed: static analysis + a native Screen Sharing.app capture that carries the full STORE/SELECT cursor lifecycle, replayed end-to-end by an interoperable client.)*
@@ -523,7 +539,7 @@ Corresponding **client→server** control messages absent from §8.2: `0x06` Cli
 
 - **Shape only, never position.** `0x450` conveys the cursor *shape*, not its screen location: the client draws the selected pixmap at its own locally-tracked pointer position (pointer motion travels client→server as ordinary RFB pointer events). A client that has not yet received the STORE for a SELECTed id MAY keep its last shape (or fall back to a local cursor) rather than blanking.
 
-- **The SELECT stream is server-driven and must be kept armed.** After the initial `FramebufferUpdateRequest`, the server free-runs cursor STORE/SELECT updates only while its framebuffer sender is armed by **AutoFrameBufferUpdate (`0x09`, §8.11)**. That arming is dropped at a display/session transition (`AppleDisplayLayout`, §8.4) — a login, lock, or fast-user-switch agent handoff — after which SELECTs stop and the cursor shape **freezes on its last value**. A client MUST re-arm at every `0x451` (§8.4, §8.11) to keep the shape updating across these transitions. *(Confirmed: the post-login freeze reproduces without the re-arm and is resolved by re-sending `0x09` + a non-incremental `0x03` at each `0x451`, matching native.)*
+- **Keep the cursor sender armed across layout events.** Native captures show AutoFrameBufferUpdate (`0x09`) and a non-incremental FramebufferUpdateRequest (`0x03`) after a layout event. iShareScreen maintains cursor delivery with explicit framebuffer requests (§8.11).
 
 ### 8.4 AppleDisplayLayout (`0x451`)
 
@@ -552,7 +568,7 @@ display_record[n_displays]   -- 0x38 (56) bytes each:
 
 The leading `scaled_w/h`, `backing_w/h` are the first record's bounds rects; the two `3ff0000000000000` doubles in the live sample are the **scale factors (1.0)**, not refresh-Hz. The record body model comes from the sender. There is a minor offset discrepancy between the a recent macOS build disassembly and the live-host bytes near the geometry leader (likely version skew) — treat the live `0x451` geometry as authoritative and the record body as the field model.
 - **Media-path obligation.** When this message arrives mid-session **on the media (HEVC) path** as the answer to a viewer-initiated resolution change (§10.9), framebuffer sizing is **not sufficient** — the viewer MUST follow it with a `MediaStreamOptions` (`0x1c`) re-offer to make the server resize the encoder canvas. A viewer that resizes its local framebuffer but never re-offers will see the media stream stall (the server emits the `0x451` and then stops sending media). On the pure framebuffer path this message is purely a sizing action with no re-offer.
-- **Cursor re-arm obligation.** Independently of the media re-offer above — and on **every** `0x451`, including no-geometry-change layout events emitted at a login/lock/agent transition — a client MUST re-arm the server's framebuffer sender by re-sending `AutoFrameBufferUpdate` (`0x09`, §8.11) + a non-incremental `FramebufferUpdateRequest` (`0x03`). Without this the server stops emitting cursor (`0x450`) SELECTs after the transition and the cursor shape freezes on its last value (§8.3, §8.11). Unlike the media re-offer, the re-arm fires on every layout, not only on a geometry change.
+- **Cursor re-arm.** Refresh the framebuffer sender after layout events, including login, lock or agent transitions that leave geometry unchanged. iShareScreen sends a non-incremental `0x03` for this purpose. A media re-offer is a separate step triggered by an actual geometry change (§8.11, §10.9).
 - **Unknown fields**: receiver MUST tolerate and ignore trailing fields it does not interpret.
 
 ### 8.5 VendorKeysymEncoding (`0x453`)
@@ -618,8 +634,8 @@ Field notes:
 ### 8.8 RFBMediaStreamMessage1 (`0x3f2`)
 
 - **Direction**: server→client (announcement). **Transport**: framebuffer-update rectangle with a `u16` payload-length prefix. **Receiver behavior: tolerate** (announcement only).
-- Payload model after the `u16` prefix: `u32 version || u16 base_udp_port || u16 stream_count || u16 next_stream_port || reserved`. The baseline uses `version = 1`. Advertised but not emitted in the capture; field widths from the interoperable client. Later-field semantics are a **revision gap**.
-- `0x3f2` is the **announcement** half of the media path; the **negotiation** half (SRTP keys, codec offers) is the separate `0x1c` MediaStreamOptions exchange (§10.6). Advertising `0x3f2` MUST NOT be treated as proof of a content switch (§3.4).
+- The current parser recognizes a length-prefixed reply with a big-endian `u16` kind. Kind 1 carries three port and flags entries for audio, video and video2. Kind 3 carries a refusal type and subcode. The parser also checks these reply kinds in encoding `0x3f3` (1011) during media startup. Keep that context distinct from `0x3f3` still-image rectangle decoding (§8.9.4). [Media reply parser](../src/isharescreen/proxy/protocol/media_diagnostics.py)
+- `0x3f2` is the **announcement** half of the media path; the **negotiation** half (SRTP keys, codec offers) is the separate `0x1c` MediaStreamOptions exchange (§10.3). Advertising `0x3f2` MUST NOT be treated as proof of a content switch (§3.4).
 
 ### 8.9 Apple Still-Image Codec Encodings
 
@@ -694,7 +710,7 @@ u16   h
 
 Switches the server to server-driven framebuffer streaming. `HandleAutoFrameBufferUpdateMessage`: `version` is the incremental/update flag; `selected_screen` is the target screen id, with `0xffffffff` as the sentinel for "all/main displays" (it clears the per-screen-selection bool). After sending this, a client SHOULD NOT continue to poll with `FramebufferUpdateRequest`. The region `x,y,w,h` may be the **logical** geometry (observed from native) or the **backing** geometry (an interoperable client sends backing); the daemon accepts either.
 
-- **Cursor / pseudo-encoding arming.** Arming the framebuffer sender is also what keeps the server emitting the TCP-side cursor pseudo-encoding (`0x450` STORE/SELECT, §8.3) and the other server-driven control rects. Native Screen Sharing.app sends `0x09` at session start (paired with a non-incremental `FramebufferUpdateRequest`, §8.2) and **re-sends the same pair at every `AppleDisplayLayout` (`0x451`, §8.4)**. The arming is dropped across a display/session transition (login, lock, fast-user-switch agent handoff), so a client that does not re-arm at each `0x451` will see cursor SELECTs stop and the shape freeze. **A client MUST re-send `0x09` + a non-incremental `0x03` on every `0x451`** to keep cursor (and other server-driven pseudo-encoding) updates flowing. This re-arm pair is lightweight and **independent of** the §10.9 media re-offer (`0x1c`): the media re-offer is required only when the layout reflects an actual geometry change, whereas the cursor re-arm is required on **every** `0x451`, including no-change layout events. *(Confirmed against a native capture and an interoperable client: the post-login cursor freeze reproduces without the re-arm and is resolved by it.)*
+- **Cursor and pseudo-encoding arming.** Native Screen Sharing.app was observed sending `0x09` with a non-incremental `0x03` at session start and again on `0x451`. iShareScreen instead uses one non-incremental `0x03` at startup and on each layout event, together with periodic one-pixel incremental requests during media playback. Its adaptive-media path avoids `0x09` to avoid continuous TCP framebuffer traffic. [Client session](../src/isharescreen/proxy/session.py)
 
 ### 8.12 AutoPasteboard (`0x15`)
 
@@ -738,17 +754,19 @@ The canonical startup order (prose and transcript MUST agree):
 13. **`0x44f` rekey** (server→client) — MAY arrive between steps 10 and 12 (§3.3)
 14. encrypted `SetDisplayConfiguration` (`0x1d`)
 15. encrypted `SetEncodings` (`0x02`)
-16. client arms the framebuffer sender: non-incremental `FramebufferUpdateRequest` (`0x03`) + `AutoFrameBufferUpdate` (`0x09`) — required for cursor (`0x450`) and other server-driven pseudo-encodings to free-run (§8.11)
+16. client arms the framebuffer sender: non-incremental `FramebufferUpdateRequest` (`0x03`) + `AutoFrameBufferUpdate` (`0x09`) — as observed in the native transcript (§8.11)
 17. server metadata burst (`0x451`, `0x453`, `0x455`, `0x456`, `0x450`) and steady state
 
 Steps 1–12 are cleartext; steps 14+ are record-layer encrypted. Steps 7, 9–12, 14, 15 are byte-confirmed from capture; the rekey interleave is described in §3.3.
 
-### 9.2 Transcript
+### 9.2 Native transcript
+
+The following transcript records the native sequence. iShareScreen's media bootstrap sends optional virtual-display configuration and initial SetEncodings in the plaintext prelude, reads encoding 1103 and sends the post-encryption toggle. On the encrypted channel it repeats SetEncodings, sends `0x1c` and requests a framebuffer update before reading the media answer. See §5.3.1 for the optional SessionSelect exchange and §8.11 for the client cursor polling path. [Client handshake](../src/isharescreen/proxy/protocol/negotiation.py)
 
 ```text
 S->C  ProtocolVersion "RFB 003.889"
 C->S  ProtocolVersion "RFB 003.889"
-S->C  security types {30,33,36,35}
+S->C  security types (type 33 offered in this capture)
 C->S  select 0x21 (+ RSA1 packet-1)
 S->C  SRP challenge (B, salt, g, N, iterations, options)
 C->S  RSA1 packet-2 (A, M1, options, client_random)
@@ -766,93 +784,199 @@ C->S  [enc] SetDisplayConfiguration (0x1d)
 C->S  [enc] SetEncodings (0x02)
 C->S  [enc] FramebufferUpdateRequest (0x03, non-incremental) + AutoFrameBufferUpdate (0x09)
 S->C  [enc] metadata burst (0x451,0x453,0x455,0x456,...)
-...   re-arm: C->S 0x09 + 0x03 on every 0x451 (keeps 0x450 cursor SELECTs flowing)
+...   native cursor re-arm: C->S 0x09 + 0x03 after 0x451
 ```
 
 ## 10. High-Performance and Media Transport
 
 ### 10.1 Modes
 
-High-performance mode has two content paths: a **framebuffer-backed** path (RFB rectangles + Apple still-image codecs, §8) and an **Adaptive media** path (compressed HEVC/AAC over SRTP/UDP, §10.5+). A session MAY remain on the framebuffer path even in high-performance mode. The Adaptive path is specified as a normative **Profile C** capability (§11) with the exceptions marked as revision gaps below; the `0x1c` schema beyond the confirmed fields is experimental.
+High-performance mode has two content paths: a **framebuffer-backed** path (RFB rectangles + Apple still-image codecs, §8) and an **Adaptive media** path (compressed video (HEVC or H.264) and AAC audio over SRTP/UDP, §10.5+). A session MAY remain on the framebuffer path even in high-performance mode. The Adaptive path is specified as a normative **Profile C** capability (§11) with the exceptions marked as revision gaps below; the `0x1c` schema beyond the confirmed fields is experimental.
 
 ### 10.2 Transition to Adaptive Media
 
-The switch to compressed media is gated on completion of the `0x1c` MediaStreamOptions offer/answer (§10.6). Advertising `0x3f2` and entering high-performance mode do not by themselves switch content. Observed: `0x3f2`/`0x3f3`/`0x3ea` advertised before the `0x1c` exchange; UDP media began only after `0x1c`.
+The switch to compressed media is gated on completion of the `0x1c` MediaStreamOptions offer/answer (§10.3). Advertising `0x3f2` and entering high-performance mode do not by themselves switch content. In the recorded transition the viewer advertised `0x3f2`, `0x3f3` and `0x3ea` before the offer. UDP media began after the exchange.
 
 ### 10.3 MediaStreamOptions (`0x1c`)
 
-- **Direction**: client→server (offer); server→client (answer). **Transport**: record-layer body.
-- **Not a protobuf.** The body is a **fixed-layout binary struct** — no varint / field-number decoding. All multi-byte fields are big-endian **except** the host-endian `flags` word (see the Flags bullet below). `screensharingd::sub_1000352ac` `case 0x1c` (`HandleServerMediaStreamConfiguration`) reads the 20-byte header (byteswapping `message_size`/`version`/the three offer-length `u16`s at +0x0a/+0x0c/+0x0e), lifts the `flags` `u32` at +0x06, and forwards the whole body plus the flags to ScreensharingAgent via the `SetMediaStreamConfiguration` MIG RPC. The Agent's `sub_10001c7e4` then re-reads the offer lengths (+0x0a/+0x0c/+0x0e), the UUID (+0x14), and the six 46-byte keys directly from the forwarded body — but takes the flags from the MIG argument, never from body +0x06.
-- **Three streams, not two:** the message carries **audio + video1 + video2** offer blocks (a second video stream, tied to the second-60fps flag bit below). Each stream carries **two 46-byte SRTP key blobs** `key1` then `key2` (six `NSData …length:0x2e` reads in the Agent parser).
-- `key2` is the receive (server→client) key; `key1` is the client→server key. `-[SSUDPSender sendToRemoteAddress:]` sets `setSendMediaKey:` = the ServerToViewer (2nd) blob and `setReceiveMediaKey:` = the ViewerToServer (1st) blob (`0x100008bdc`/`0x100008be8`). Also independently: decrypting captured server→client media with the video `key2` authenticates every packet; `key1` does not.
-- **Flags** are a `u32` at body **+0x06**, read in **host (little-endian) byte order** — *not* big-endian like the `message_size`/`message_version`/offer-length fields. The daemon `screensharingd::sub_1000352ac` (`case 0x1c`) lifts it with an un-byteswapped word load (`ldur w3, [body+6]` @ `0x10003ce84`) and forwards it to ScreensharingAgent as a `SetMediaStreamConfiguration` MIG **argument** (`arg4`), not as part of the body the Agent re-parses; the Agent (`sub_10001c7e4`) then tests it `& 1 / & 2 / & 4 / & 8`. Bit `0x01` = stream-1 60 fps supported; `0x02` = stream-2 60 fps supported (second video stream); `0x04` = do-not-send-cursor; `0x08` = AVC client-name selector (`RemoteDesktopScreenSharing` vs `AppleRemoteDesktop`). Because the field is host-endian, the meaningful bits occupy the **byte at +0x06**: a conforming little-endian client writes `07 00 00 00`, **not** `00 00 00 07`. When `messageVersion ≤ 1` the daemon forces legacy 60 fps by OR-ing `|= 0x03` into that word in place (`orr w8, w8, #3; stur w8, [body+6]` @ `0x10003cdfc`). *(Offset corrected from an earlier revision that placed `flags` at +0x0c — that position is `video1_offer_len`. Confirmed against the a recent macOS build `screensharingd` (`sub_1000352ac`) and `ScreensharingAgent` (`sub_10001c7e4`) binaries via static disassembly, plus a packet capture whose length closes exactly at `0x80 + audio_offer_len + 0x5c + video1_offer_len`.)*
-- **One UUID, dual-purpose:** there is a single 16-byte UUID at body **+0x14**; it serves as **both** the session identifier and the CallID (the per-stream audio/video CallIDs are derived from it by the Agent, not carried separately). `NSUUID initWithUUIDBytes:` → `setMediaStreamSessionID:`.
+- **Direction and framing.** The client sends a `0x1c` offer as a control record body. The current client reads the corresponding server answer from an encrypted framebuffer update containing an embedded binary plist.
+- The offer has a fixed binary envelope followed by per-stream blocks. Each block contains two 46-byte SRTP key blobs and an offer binary plist. The envelope has slots for audio, video1 and optional video2. iShareScreen emits audio and video1 and sets the video2 length to zero.
+- The first key blob is for viewer-to-server media and the second for server-to-viewer media. The direction is supported by the sender implementation in the analyzed macOS binary and by authentication of captured server packets with the second blob.
+- **Flags** at `+0x06` are emitted as a big-endian `u32` by the interoperable client. In the documented cursor test, `00 00 00 07` suppressed cursor compositing and `07 00 00 00` did not. Static analysis shows the daemon loads this word without an explicit swap and passes it across a MIG boundary, then the Agent tests the scalar. The project attributes the effective byte order to the IPC/NDR conversion. The Agent tests bits `0x01` and `0x02` for 60 fps support on each video stream, `0x04` for cursor suppression and `0x08` for the AVConference client name. The observed runtime test establishes the cursor bit's placement. It does not independently validate every bit or legacy version.
+- The envelope UUID at `+0x14` identifies the media session. The per-stream plists also carry CallID strings. iShareScreen generates these independently of the envelope UUID, so third-party clients cannot assume identity between them.
 - **Top-level layout** (offsets from the body's first byte = message type):
 
 ```text
-+0x00  u16  message_type   (= 0x1c)
++0x00  u8   message_type   (= 0x1c)
++0x01  u8   zero           (emitted by iShareScreen)
 +0x02  u16  message_size
-+0x04  u16  message_version (≤1 → server force-sets flags |= 0x03)
-+0x06  u32  flags          (host/little-endian; bits in byte +0x06 — see note)
++0x04  u16  message_version (3 in the current client)
++0x06  u32  flags           (big-endian on the tested interoperable path)
 +0x0a  u16  audio_offer_len
 +0x0c  u16  video1_offer_len
 +0x0e  u16  video2_offer_len (0 when no second video stream)
 +0x10  u32  reserved       (observed 0)
-+0x14  16B  session/CallID UUID
++0x14  16B  media session UUID
 +0x24  46B  audio  key1 (viewer→server / server-receive)
 +0x52  46B  audio  key2 (server→viewer / server-send)
-+0x80  N    audio_offer    (audio_offer_len bytes; opaque, handed to AVConference)
++0x80  N    audio_offer    (audio_offer_len bytes; binary plist)
        46B  video1 key1 ; 46B video1 key2 ; video1_offer (video1_offer_len bytes)
        46B  video2 key1 ; 46B video2 key2 ; video2_offer (video2_offer_len bytes; present only if non-zero)
 ```
 
-- **Offer/answer state**: client sends `0x1c` offer → server returns `0x1c` answer → media transport begins. The per-stream `*_offer` blobs are opaque to the screen-sharing code (passed to AVConference's `AVCMediaStreamNegotiator`); the **video** offer internals and the full answer layout remain a **revision gap**. (The `u32` at +0x06 is the `flags` field above, not an unknown word; the `u32` at +0x10 is reserved/zero in every captured offer.)
+- With audio and video1 present, `message_size = 0xd8 + audio_offer_len + video1_offer_len`. The record-layer body is `message_size + 4` bytes. The 16-bit size field limits the combined length of these two plists to 65,319 bytes. Each offer plist carries `avcMediaStreamNegotiatorMode`, `avcMediaStreamOptionCallID`, endpoint information and a zlib-compressed protobuf under `avcMediaStreamNegotiatorMediaBlob`.
+- **Server reply.** The client extracts encoder width, height and tile count from F5.f4, F5.f5 and F5.f6 of the video answer blob. It also reads selected payload identifiers from F5.f3 entries and the reported LTRP and pixel-format values from F5.f7 and F5.f8. Length-prefixed framebuffer encodings 1010 and 1011 can also carry media-port announcements or refusal details (§8.8). The complete reply schema remains open.
 
-- **`audio_offer` blob — capability fields (mapping provisional).** The audio offer is a zlib-compressed protobuf `MediaBlob` (negotiator mode 8), with audio settings in top-level F3. F3.f4 defaults to `24191` (`0x5e7f`), and F3.f5 defaults to zero. Earlier notes interpreted f4 as `preferredMediaBitRate` and a numerical cutoff as an AAC-ELD tier floor; that interpretation is withdrawn. Independent Screen Sharing RE names f4 `payloadFlags` and f5 `secondaryFlags`, matching properties exposed by Apple's `VCMediaNegotiationBlobAudioSettings`. Changing a number also changes its capability bits, so the prior silence experiment does not establish a bitrate floor or prove AAC-ELD is the only negotiable codec. The existing `--no-audio` value of 1000 remains an empirical behavior, not a verified mute flag. The audio section remains necessary in observed sessions. See [audio negotiation investigation](audio-negotiation.md) for sources and remaining gaps.
+#### 10.3.1 MediaBlob fields
+
+The tables in this section combine the offer builder with static analysis of AVConference on macOS 15.7.5 (24G624). Field numbers are local to each protobuf message. Integers, booleans and enums use varints. Strings and embedded messages are length-delimited. The names below describe recovered fields. They do not define a complete protobuf schema or confirm that Screen Sharing uses every field. [24G624 analysis](analysis/media-negotiation-24G624.md), [Offer serializer](../src/isharescreen/proxy/protocol/offers.py)
+
+| MediaBlob field | Recovered name | Role |
+|---|---|---|
+| F1 | allowDynamicMaxBitrate | Dynamic maximum bitrate capability |
+| F2 | allowsContentsChangeWithAspectPreservation | Content size or aspect handling capability |
+| F3 | audioSettings | Mode-8 audio description (§10.3.5) |
+| F4 | videoSettings | Camera/video description. The desktop offer uses F5 |
+| F5 | screenSettings | Mode-7 desktop video description (§10.3.2) |
+| F6 | userAgent | Client identification string |
+| F7 / F8 | basebandCodec / basebandCodecSampleRate | Baseband audio metadata |
+| F9 | bandwidthSettings | Repeated bandwidth entries (§10.3.4) |
+| F10–F12 | captionsSettings / multiwayAudioStreams / momentsSettings | Outside the recorded desktop offer |
+| F13 | ntpTime | Timestamp field |
+| F14 | blobVersion | MediaBlob version, 2 in the current offer |
+| F15 | multiwayVideoStreams | Outside the recorded desktop offer |
+| F16 | mediaControlInfoVersion | Media-control version, 0 in the current offer |
+| F17 | faceTimeSettings | Outside the recorded desktop offer |
+| F18 | accessNetworkType | Access-network selector, 1 in the current offer |
+
+#### 10.3.2 Desktop video settings
+
+| screenSettings field | Recovered name | Meaning in the analyzed path |
+|---|---|---|
+| F1 | rtpSSRC | Stream identity used for sender RTP/RTCP |
+| F2 | allowRTCPFB | RTCP feedback capability |
+| F3 | videoPayloadCollections | Repeated codec banks and format rules |
+| F4 / F5 | customVideoWidth / customVideoHeight | Canvas width and height in the answer. The display request uses `0x1d` |
+| F6 | tilesPerFrame | Tile count. The analyzed negotiation takes the smaller supported count. One and four have been used in iShareScreen |
+| F7 | ltrpEnabled | Long-term reference picture capability |
+| F8 | pixelFormats | Pixel format bitmap, intersected with the peer's bitmap |
+| F9 | hdrModesSupported | HDR mode bitmap, intersected with the peer's bitmap |
+| F10 / F11 | fecEnabled / rtxEnabled | FEC and retransmission capabilities. Network type also gates them |
+| F12 | blackFrameOnClearScreenEnabled | Black-frame capability during screen clearing |
+| F13 | foveationSupported | Foveation capability for specialized encoding paths |
+
+RTCP feedback and LTRP are distinct capabilities. Optional booleans may be absent or explicitly false. The field encodings do not establish a host's accepted canvas sizes, tile counts or repair modes. Tested RTX behavior is recorded in §10.8.
+
+| F8 bit | FourCC | Pixel format |
+|---:|---|---|
+| `0x01` | `420f` | 8-bit 4:2:0, full range |
+| `0x02` | `420v` | 8-bit 4:2:0, video range |
+| `0x04` | `x420` | 10-bit 4:2:0 |
+| `0x08` | `444f` | 8-bit 4:4:4, full range |
+| `0x10` | `444v` | 8-bit 4:4:4, video range |
+| `0x20` | `xf44` | 10-bit 4:4:4 |
+
+F9 bits `0x01`, `0x02`, `0x04` and `0x08` represent native modes 0–3. The analyzed format check pairs mode 0 with the 8-bit formats, `x420` with modes 1 and 2, and `xf44` with modes 1 and 3. The recovered mode numbers alone do not identify transfer functions such as PQ or HLG. [24G624 video field and format analysis](analysis/media-negotiation-24G624.md#5-桌面视频可声明的字段)
+
+#### 10.3.3 Codec banks and format rules
+
+Each `screenSettings.F3` entry carries F1 payload identifier, repeated F2 rule collections, F3 feature string and F4 parameter-set selector. Observed output from the existing banks is AVC for bank 123 and HEVC for bank 100. Interpret the bank using the negotiated output and parameter sets. Feature tokens such as `LTR` and `CABAC` are present, with the full token vocabulary still open.
+
+A rule collection carries transport (F1, 1 Wi-Fi or 2 cellular), operation (F2, 1 encode or 2 decode), format bitmap (F3), preferred-format bitmap (F4) and extension bitmaps (F5/F6). Preferences are a subset of the advertised formats in iShareScreen's serializer. The 24G624 desktop branch recognizes the following F3 bits. These advertise supported combinations. Final dimensions and frame rate depend on display and media negotiation.
+
+| Dimensions | 30 fps | 60 fps |
+|---|---:|---:|
+| 1024×768 | `0x000001` | `0x000002` |
+| 1136×640 | `0x000004` | `0x000008` |
+| 1334×750 | `0x000010` | `0x000020` |
+| 1664×1248 | `0x000040` | `0x000080` |
+| 1920×1080 | `0x000100` | `0x000200` |
+| 2208×1242 | `0x000400` | `0x000800` |
+| 2048×1536 | `0x001000` | `0x002000` |
+| 1280×720 | `0x004000` | `0x008000` |
+| 1920×896 | `0x010000` | `0x020000` |
+| 2732×2048 | — | `0x040000` |
+| 2388×1668 | — | `0x080000` |
+| 2224×1668 | — | `0x100000` |
+| 3072×1728 | — | `0x200000` |
+| 3840×2160 | — | `0x400000` |
+
+The desktop path consumes the low 23 bits of F3. The analysis did not establish extra desktop formats through F5/F6 or a direct field for arbitrary frame rates. [24G624 format rules](analysis/media-negotiation-24G624.md#52-codec-和帧率尺寸规则), [Media configuration serializer](../src/isharescreen/proxy/protocol/media_config.py)
+
+#### 10.3.4 Bandwidth settings
+
+Each MediaBlob F9 entry carries an F1 base selector, an F2 unsigned 32-bit `maxBandwidth` in bits per second, and an optional F3 extended selector. The analyzed consumer reads selector bits `0x0001`–`0x0800` from F1 and `0x1000`–`0x40000` from F3. The full selector mapping is in the linked analysis.
+
+On macOS 15.7.5 (24G624), the `RemoteDesktopScreenSharing` path maps to arbiter mode 5, connection type 7, and F3 selector `0x40000` (`mode_LowLatencyScreen_Wired`). The selector describes the native profile. The default iShareScreen offer puts `60_000_000` in that entry. For the ordinary desktop path in the analyzed sample, the encoder ceiling is bounded by the host profile maximum and the two matching offered ceilings. The profile's 20/60 Mbps minimum/maximum are local defaults. They do not establish the accepted range for peer offers. The legacy `0x80000` and `0x100000` entries were outside the selector mask consumed in this build.
+
+This initial bandwidth ceiling and the live `RCTL` receiver bandwidth estimate (§10.8) are different messages with different units. Effective encoder output also varies with the host, negotiated settings and screen activity. [24G624 bandwidth analysis](analysis/media-negotiation-24G624.md#4-带宽配置结构和合法值)
+
+#### 10.3.5 Audio settings
+
+Mode 8 carries MediaBlob F3. The 24G624 writer serializes F1 `rtpSSRC`, F2 `audioUnitModel`, F3 `supportFlags`, F4 `payloadFlags`, and F5 `secondaryFlags` as unsigned integers and F6 `useSBR` as a boolean. The framework obtains its preferred audio bitrate from local settings.
+
+| Observation | F2 | F3 | F4 | F5 | F6 |
+|---|---:|---:|---:|---:|---:|
+| Captured offer | 0 | 0 | `0x5e7f` | 0 | 0 |
+| macOS 27.2 answer | 0 | 0 | `0x1600` | `0x0600` | 1 |
+
+An offer with F4 = 1000 suppressed audio on the tested path. This is an empirical mask choice. The per-codec bit map, support for alternative codecs and the relationship between F6 and the actual stream's decoder configuration are open. In a macOS 27.2 session, plain AAC-ELD playback worked with AudioSpecificConfig `f8e65000` at 48 kHz stereo and 480 samples per packet. The separately tested ELD-SBR decoder configuration uses `f8e65132e000`. The dynamic PT and answer flags alone are insufficient to choose between decoder configurations. [Audio negotiation and playback evidence](audio-negotiation.md), [24G624 audio writer analysis](analysis/media-negotiation-24G624.md#6-必须纠正的音频字段解释)
 
 ### 10.4 UDP Flows and RTP Framing
 
-Two UDP flows relative to the control port `P` (default 5900):
+The observed primary media legs use UDP relative to TCP control port `P` (normally 5900).
 
-- **`P+1` (5901): video** — RTP payload type `100` (HEVC), with the video stream's RTCP multiplexed on the same port;
-- **`P` (5900): audio** — RTP payload type `101` (AAC-ELD-SBR), with the audio stream's RTCP multiplexed on the same port.
+| Leg | Port in iShareScreen | Observed RTP payloads |
+|---|---|---|
+| Audio/control | `P` (5900) | 101 for the observed AAC-ELD path |
+| Video | `P+1` (5901) | 100 for HEVC, 123 or 126 for H.264 |
 
-RTCP is rtcp-muxed onto each media port alongside that port's RTP; there is no separate RTCP port. RTCP (PT 200–207) is seen on both 5901 and 5900. Video is delivered as **four RTP streams** on four consecutive SSRCs, each a horizontal tile (§10.7). Each SSRC has an independent sequence space; receivers MUST track the SRTP rollover counter (ROC) **per SSRC**.
+RTP and SRTCP share these UDP sockets. A receiver separates them by the RFC 5761 rule. A version-2 packet is RTCP when the second byte with the marker bit cleared, `byte1 & 0x7F`, is in **64..95**. RTCP packet types 200–207 fall at 72–79 under this mask. Every other version-2 packet is RTP, such as audio payload type 101 on the audio/control leg. An implementation MUST NOT compare the masked byte with 200–207: the mask makes such a test always false, so every SRTCP packet is classified as RTP. [Session demux](../src/isharescreen/proxy/session.py)
 
-> A periodic client→server keepalive (RTP PT 101) was described by an alternative client but was **not present** in the captured native session; treat a media keepalive as OPTIONAL (implementation-defined).
+The video stream may contain one SSRC per horizontal strip, or one SSRC for a single picture. Each SSRC has independent sequence and rollover state. Payload types are dynamic and describe the tested sessions.
+
+Apple's [High Performance setup guide](https://support.apple.com/en-us/guide/mac-help/mchl1883115d/mac) lists UDP 5900, 5901 and 5902 for native clients. The two primary legs used by iShareScreen describe its current implementation.
+
+While awaiting media, iShareScreen starts its normal receiver-report and heartbeat traffic. Its default heartbeat is protected RTP PT 101 on the audio/control leg. A native capture cited here lacked that heartbeat, and other implementations report seeing it. The experimental alternate routing sends a protected RR on the audio leg and routes video RR to the video leg. The available evidence does not establish a mandatory heartbeat packet or routing for all hosts.
 
 ### 10.5 Secure Media Transport (SRTP / SRTCP)
 
 This was empirically authenticated and decoded from the capture and confirmed by live decode.
 
-Media is protected with standard SRTP (RFC 3711):
+The observed media uses the SRTP framework in RFC 3711 and the AES-256 counter-mode profile in RFC 6188.
 
 - cipher **AES-256 in counter mode** (`AES_CM_256`); authentication **HMAC-SHA1**, 80-bit tag (10 bytes appended per packet);
 - the 46-byte key blob (§10.3) splits as **32-byte master key || 14-byte master salt**;
-- RFC 3711 §4.3.1 KDF (AES-CM with the label XORed into the IV): labels `0`/`1`/`2` derive the SRTP cipher key (32 B), auth key (20 B), and salt (14 B); labels `3`/`4`/`5` derive the SRTCP keys;
+- SRTP key derivation (RFC 3711 section 4.3.1 and RFC 6188 section 3) (AES-CM with the label XORed into the IV): labels `0`/`1`/`2` derive the SRTP cipher key (32 B), auth key (20 B), and salt (14 B); labels `3`/`4`/`5` derive the SRTCP keys;
 - per-packet keystream IV `= (salt << 16) XOR (SSRC << 64) XOR (index << 16)`, `index = (ROC << 16) | seq`;
 - the 80-bit tag is computed over the SRTP packet (header + encrypted payload) concatenated with the 32-bit ROC; ROC is tracked per SSRC;
 - SRTCP appends a 32-bit trailer word carrying a 31-bit SRTCP index plus a top-bit encrypt (E) flag.
 
-**Replay**: receivers maintain per-SSRC ROC/sequence state; out-of-window or duplicate packets are discarded. This media cipher is distinct from, and independent of, the AES-128-CBC control record layer (§6.4); there is no SFrame layer or second encryption pass on the media payload.
+**Replay.** RFC 3711 requires a replay window for authenticated packets. iShareScreen tracks ROC per SSRC for authentication and handles duplicate media packets during reassembly. The current SRTP decryptor does not itself enforce a sliding replay window. The TCP record layer (§6.4) uses separate keys and framing. [SRTP receiver](../src/isharescreen/proxy/protocol/srtp.py)
 
-### 10.6 HEVC RTP Payload Format (Apple RFC 7798 Variant)
+### 10.6 HEVC RTP Payload Format
 
-After SRTP decryption, the payload carries H.265/HEVC NAL units in an Apple variant of RFC 7798 with a **DONL** present on every structure:
+The observed tiled HEVC mode extends RFC 7798 payload framing with Apple's decoding order field (DONL).
 
-- **Single NAL**: 2-byte NAL header, 2-byte DONL, then payload; the DONL is stripped before decode.
-- **Aggregation Packet (type 48)**: 2-byte header, one 2-byte DONL, then `[u16 size][NAL]` units with **no** per-unit DOND.
-- **Fragmentation Unit (type 49)**: 2-byte header, 1-byte FU header, then a 2-byte DONL **in every fragment**; the original NAL header is reconstructed from the FU header on the start fragment.
+| Packet form | Tiled HEVC payload bytes |
+|---|---|
+| Single NAL | Two-byte NAL header, two-byte DONL, then NAL data |
+| Aggregation packet (48) | Two-byte header, one two-byte DONL, then repeated big-endian `u16` size and NAL bytes. No per-NAL DOND was observed |
+| Fragmentation unit (49) | Two-byte payload header, one-byte FU header, then two-byte DONL in every fragment followed by data |
 
-NAL units are ordered across SSRCs by decoding-order number to feed a single decoder (§10.7). Honoring Apple's DONL placement is mandatory; a decoder assuming stock RFC 7798 mis-parses the NAL headers.
+The receiver removes DONL and reconstructs the original NAL header on the first fragment. Single-picture HEVC omits these DONL fields in the supported path. Use the negotiated picture mode when depayloading. See [HEVC 4:2:0 implementation notes](hevc420.md) and [RFC 7798](https://www.rfc-editor.org/rfc/rfc7798.html).
 
-### 10.7 HEVC Codec Profile and Tiling
+### 10.7 Codec Profiles and Picture Layout
 
-- Codec **HEVC Range Extensions (RExt), 4:4:4 chroma, 8-bit**; decoders deliver `kCVPixelFormatType_444YpCbCr8BiPlanarFullRange` (`nv24`/`444f`) or `yuv444p`.
-- The screen is partitioned into **four horizontal strips**, one per SSRC (e.g. 3840×544 strips for a 3840×2160 source; 4×540 = 2160 logical rows).
-- All four tile streams MUST be fed to a **single** HEVC decoder instance: the encoder uses cross-tile picture references (a P-frame on one SSRC references picture-order-count values produced on another SSRC); per-tile decoders fail with missing-reference errors. The base SSRC carries IDRs; the other three carry only inter-coded frames; a single shared-DPB decoder fed all four in decoding order decodes every tile.
-- IDR access units appear only on the **base SSRC** (tile 0); a client SHOULD treat any IDR as a DPB reset for all tiles. Presentation recomposites the four tiles vertically in SSRC order.
-- The exact tile-to-screen geometry rules (strip ordering, CTU padding) beyond the observed four-strip model are a **revision gap**.
+HEVC RExt 4:4:4 8-bit is documented for the native four-strip capture. iShareScreen also supports negotiating HEVC Main 4:2:0 using the mode-7 offer, and H.264 4:2:0 with a single picture as its default AVC offer. Read the answer and the in-band parameter sets before configuring the decoder.
+
+The observed tiled HEVC encoder uses one shared decoded-picture buffer across strips. Decode the strips through one decoder context and composite the decoded strips vertically. The observed four-strip stream uses consecutive SSRCs with the base stream carrying IDRs. Pictures for a presentation instant share an RTP timestamp and enter the decoder in strip order. A strip with unchanged content may emit no picture and consume no POC. Single-picture HEVC and single-picture AVC have no cross-strip ordering requirement. Two live HEVC 4:2:0 sessions also used four 3840×544 encoded strips for a 3840×2160 backing canvas. Exact geometry and padding rules beyond the measured configurations remain open. [Live 4:2:0 session record](analysis/amd-qsv-timing-2026-10-29.md)
+
+#### 10.7.1 H.264 payloads and configuration
+
+The supported single-picture AVC path uses RTP payload types 123 or 126 in observed sessions. Single NAL units and FU-A payloads follow RFC 6184 with no decoding-order number. For a single NAL, the slice data follows the one-byte NAL header. For FU-A, fragment data follows the one-byte FU indicator and one-byte FU header. The receiver reconstructs the original NAL header from those two bytes. FU-B and STAP-A handling in iShareScreen is outside the observed Screen Sharing path.
+
+Apple supplies decoder configuration in a separate RTP payload beginning with `0x92` and carrying an ISO-BMFF `avc1` sample entry with an `avcC` record. The `avcC` record carries SPS and PPS entries, each with a big-endian 16-bit NAL length. The receiver looks for fresh configuration when the encoder restarts after a resize. [AVC payload parser](../src/isharescreen/proxy/media/avc_nalu.py), [RFC 6184](https://www.rfc-editor.org/rfc/rfc6184.html)
 
 ### 10.8 RTCP Feedback and Loss Recovery
 
@@ -861,17 +985,33 @@ The captured native client's feedback differs from an alternative client's; both
 Media RTCP is rtcp-muxed onto each media port (§10.4). Observed native-client feedback:
 
 - Receiver Reports (PT 201) and SDES (PT 202) from the client; Sender Reports (PT 200) from the server;
+- **RR timing fields.** iShareScreen fills each report block's LSR and DLSR as RFC 3550 specifies, from the newest server SR for that SSRC. It parses SRs only on the audio/control leg. A report block whose SSRC has no SR there still carries `LSR = DLSR = 0`. LSR is the middle 32 bits of the SR's NTP timestamp. DLSR is the delay since that SR arrived, in units of 1/65536 s. Arrival is stamped when the socket receives the packet, before any queueing or SRTCP processing, so the client's internal delay does not inflate the host's round-trip estimate. Before commit `abba6b4`, iShareScreen classified host SRs as audio, so its RRs always carried `LSR = DLSR = 0`. Whether the host's encoder rate control uses the round-trip time from these fields has **not been observed**. [RTCP encoder](../src/isharescreen/proxy/protocol/rtcp.py)
 - **legacy Full-INTRA-request FIR (PT 192, RFC 2032)** to request a keyframe;
-- an application-defined packet (PT 204) with a numeric subtype (`5`) and an incrementing counter payload — an LTR-style per-frame acknowledgment;
-- every 50 ms on the video port, independent of video arrival: an APP packet (PT 204, 46 bytes after SRTCP) named **`RCTL`** — AVConference's receiver rate-control feedback. Its 20-byte body is `85 00 00 04 · u16 echoed RTP timestamp (low 16 bits) · u32 0 · u16 ms since that packet arrived · u16 receiver clock (1/1024 s) · u16 one-way relative delay · u16 burst-loss<<12 | loss · u16 bandwidth estimate (kbps)`. The server's video encoder targets the bandwidth estimate: with it the encoder follows the estimate up to the u16 limit; without it the encoder holds a fixed rate (~20–30 Mbps) however busy the screen is.
+- An application-defined packet (PT 204) identified by a numeric application-name word of `5`. In iShareScreen this LTR acknowledgement echoes the decoded HEVC base-strip DONL, widened to a big-endian 32-bit word. The RTCP header's subtype is zero. The client has no equivalent acknowledgement path for single-picture HEVC or AVC. [RTCP encoder](../src/isharescreen/proxy/protocol/rtcp.py), [Session feedback](../src/isharescreen/proxy/session.py)
+- An APP packet named `RCTL` every 50 ms on the video leg. This feedback cadence is independent of whether a new picture has arrived.
+
+**RCTL wire layout.** The RTCP packet is 32 bytes before SRTCP and 46 bytes with the SRTCP index and tag. The header has RTCP version 2, subtype 0, PT 204, length 7, and the viewer's video SSRC. The four-byte APP name is ASCII `RCTL`. Offsets below are from the start of the unprotected RTCP packet. Integers are big-endian.
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 12 | 4 | Media-control header `85 00 00 04` |
+| 16 | 2 | Low 16 bits of the echoed video RTP timestamp |
+| 18 | 4 | Zero |
+| 22 | 2 | Milliseconds since receipt of the echoed packet |
+| 24 | 2 | Receiver clock, in 1/1024-second ticks, modulo 65536 |
+| 26 | 2 | One-way relative delay |
+| 28 | 2 | Burst-loss field in the upper four bits, loss in the lower twelve |
+| 30 | 2 | Receiver bandwidth estimate in kbps |
+
+In the reported experiment the encoder tracked estimates up to the field's limit and sustained roughly 20–30 Mbps without RCTL under load. These figures describe the tested path. iShareScreen enables RCTL by default as of commit `3956092` and starts sending once it has a video RTP timestamp to echo. An offer's F9 ceiling is expressed in bits per second and serves a different function (§10.3.4). [RCTL packet encoder](../src/isharescreen/proxy/protocol/rtcp.py), [Receiver estimator](../src/isharescreen/proxy/rate_control.py)
 
 > A different interoperable client uses AVPF feedback instead: FIR (PT 206, FMT 4), PLI (PT 206, FMT 1), generic NACK (PT 205, FMT 1), an empty SR (PT 200), and an APP packet for long-term-reference acknowledgment. Servers accept both feedback styles. The exact server reference-selection policy on loss, and the APP/LTR acknowledgment semantics and cadence, are a **revision gap**.
 
-A client without a live feedback loop (e.g. replaying a capture) cannot recover from a lost reference picture; a live client relies on FIR/NACK/LTR to keep the shared decoder synchronized.
+A client without a live feedback loop (e.g. replaying a capture) cannot recover from a lost reference picture; a live client can use keyframe requests and long-term-reference feedback to resynchronize the shared decoder.
 
 **Observed loss-recovery behavior (macOS host, HEVC tiled stream, 2026-11-12; empirical, not derived from the binary):**
 
-- **Generic NACK is not answered.** Over 1500 generic NACKs (PT 205, FMT 1) for packets that later arrived on their own produced zero duplicate packets, and packets discarded locally at the receiver (so the host certainly held them) were never retransmitted — on the control port or on the video rtcp-mux port, alone or compounded with an RR. A receiver MUST NOT assume a missing packet can be repaired; loss recovery is FIR/PLI and LTR only.
+- **Generic NACK is not answered.** Over 1500 generic NACKs (PT 205, FMT 1) for packets that later arrived on their own produced zero duplicate packets, and packets discarded locally at the receiver (so the host certainly held them) were never retransmitted — on the control port or on the video rtcp-mux port, alone or compounded with an RR. Receivers should allow for unrepaired loss. The tested recovery paths use FIR/PLI and long-term-reference feedback.
 - **`rtx_enabled = true` in the video offer (field 11) stalls the stream**: the host answers the offer and reports an encoder canvas but sends no video RTP. Retransmission therefore needs further negotiation that is a **revision gap**; the field SHOULD be left unset.
 - **Tile decode order.** The tiles of one frame share one RTP timestamp and are consecutive pictures of a single POC sequence, in tile order; a tile whose content did not change emits no picture and consumes no POC. A receiver that decodes all tiles in one context MUST feed access units in (timestamp, tile) order across SSRCs. Because each emitted picture advances POC by exactly one, a POC jump identifies a picture that has not arrived yet.
 - **Reordering vs. loss.** Over a tunnelled path (Cloudflare WARP/MASQUE) most multi-packet access units arrived out of order, but displaced packets landed within 30 ms (99% within 12 ms). A receiver SHOULD hold an incomplete access unit, or the successor of a missing picture, for a short reorder window rather than request repair.
@@ -885,7 +1025,7 @@ The exchange is **viewer-driven**:
 1. The viewer sends a steady-state `SetDisplayConfiguration` (`0x1d`, §7.1) carrying the new logical size, with `display_flags` bit `0x01` (dynamic-resolution) set. The descriptor MUST be a full dynamic descriptor (`display_type = 4`, `reserved = 7`, a valid `current/preferred_mode_index`, `max_width/max_height` bounding the backing size, and a populated mode table); a bare descriptor without the dynamic flag is not treated as a resize request.
 2. The server answers with `AppleDisplayLayout` (`0x451`, §8.4) carrying the new `scaled_width/height` (logical) and `backing_width/height` (pixel) geometry.
 3. The viewer **MUST re-offer the media session**: send a fresh `MediaStreamOptions` (`0x1c`, §10.3). This is the step that makes the server resize the encoder canvas — **without the `0x1c` re-offer the server stops emitting media** after the `0x451` and the stream stalls. The re-offer MAY reuse the existing SRTP key blobs (an interoperable client does so and the server accepts it) or carry fresh key blobs (native Screen Sharing.app generates new `session_id`, `CallID`, and per-stream keys on every round).
-4. The server restarts the HEVC encoder at the new canvas: a **new four-SSRC group**, a **new in-band VPS/SPS/PPS** sized to the new backing geometry, and a fresh IDR. The change is carried by *both* a `0x1c` re-offer **and** new in-band parameter sets.
+4. The server restarts the HEVC encoder at the new canvas: a **new SSRC group** (four in the captured tiled session), a **new in-band VPS/SPS/PPS** sized to the new backing geometry, and a fresh IDR. On the tested AVC path, the restarted encoder supplies SPS/PPS in a new `0x92` configuration payload (§10.7.1).
 
 **Receiver obligations.** A viewer MUST size its framebuffer / decode surfaces to the **backing** geometry from `0x451` (the decoded picture dimensions; e.g. `3144×1792`), while using the **scaled** geometry for window sizing and input mapping (e.g. `1572×896`, a 2× HiDPI ratio). On the SSRC switch the viewer MUST adopt the new group, harvest the new parameter sets from the new stream's burst (the prior set is stale and would reject every frame), and restart its decoder with them.
 
@@ -915,12 +1055,12 @@ A Profile A client authenticates with type 33, activates the record layer, confi
 | R-A10 | Verify the SHA-1 integrity trailer on every record; close on mismatch | MUST | A,B,C | decrypt-verify / negative |
 | R-A11 | Maintain non-resetting per-direction sequence counters | MUST | A,B,C | decrypt-verify |
 | R-A12 | Treat `body_len` as the exact body length; reassemble large server payloads by record concatenation; assume no intra-record multiplexing | MUST | A,B,C | capture-replay |
-| R-A13 | Emit encrypted `SetDisplayConfiguration` then `SetEncodings` as the encrypted preface | MUST | A,B,C | capture-replay |
+| R-A13 | Configure display and encodings in the applicable startup sequence (§9) | MUST | A,B,C | capture-replay / interop |
 | R-A14 | Compute and validate `SetDisplayConfiguration` `message_size` as total minus the 4-byte prefix | MUST | A,B,C | capture-replay |
 | R-A15 | Act on `AppleDisplayLayout` (`0x451`) for framebuffer sizing, including mid-session reductions | MUST | A,B,C | capture-replay |
 | R-A16 | Parse the metadata burst (`0x450/0x451/0x453/0x455/0x456`) and not disconnect on unknown values; apply the per-message receiver behavior of §8.13 | MUST | A,B,C | capture-replay |
 | R-A16a | Maintain the `0x450` cursor cache (STORE on `compressed_len > 0`, SELECT on `= 0`) and render the selected shape at the locally-tracked pointer position (§8.3) | MUST | A,B,C | capture-replay |
-| R-A16b | Arm the server framebuffer sender with `AutoFrameBufferUpdate` (`0x09`) at session start, and re-send `0x09` + a non-incremental `0x03` on **every** `AppleDisplayLayout` (`0x451`) to keep cursor SELECTs flowing across login/lock/agent transitions (§8.11, §8.4) | MUST | A,B,C | capture-replay |
+| R-A16b | Maintain cursor delivery across layout and agent transitions using framebuffer requests (§8.11) | MUST | A,B,C | capture-replay / interop |
 | R-A17 | Set `SetDisplayConfiguration` `+0x96` (`rotations`) to the desired display rotation — normally `0` | SHOULD | A,B,C | decrypt-verify |
 | R-A18 | Advertise only encodings it can decode or safely handle | MUST | A,B,C | interop |
 
@@ -945,9 +1085,9 @@ Profile A plus the Adaptive media transport.
 | R-C2 | Send a `0x1c` MediaStreamOptions offer and process the answer per §10.3 | MUST | C | interop |
 | R-C3 | Derive SRTP keys from the 46-byte blobs (32-byte key + 14-byte salt) and the RFC 3711 KDF; use `key2` for receive | MUST | C | decrypt-verify |
 | R-C4 | Decrypt SRTP with AES-256-CTR + HMAC-SHA1-80, tracking ROC per SSRC | MUST | C | decrypt-verify |
-| R-C5 | Depayload HEVC per the Apple RFC 7798 variant (DONL on single/AP/FU) | MUST | C | decode |
-| R-C6 | Feed all four tile SSRCs to a single HEVC decoder; treat any IDR as a DPB reset; composite tiles vertically | MUST | C | decode |
-| R-C7 | Decode HEVC RExt 4:4:4 8-bit | MUST | C | decode |
+| R-C5 | Depayload the negotiated codec and account for the HEVC picture mode when reading DONL | MUST | C | decode |
+| R-C6 | For tiled HEVC, feed all strips to one decoder in picture order and composite them vertically | MUST | C | decode |
+| R-C7 | Decode the advertised and selected video profiles | MUST | C | decode |
 | R-C8 | Emit RTCP receiver feedback and a keyframe request (legacy FIR PT 192 or AVPF FIR) on loss | SHOULD | C | interop |
 | R-C9 | Emit a media keepalive | MAY | C | interop |
 | R-C10 | On media negotiation failure or sustained decode failure, fall back to the framebuffer path (§12) | MUST | C | negative |
@@ -1015,7 +1155,9 @@ This document has no IANA actions.
 - [BCP14-1] S. Bradner, "Key words for use in RFCs to Indicate Requirement Levels", RFC 2119.
 - [BCP14-2] B. Leiba, "Ambiguity of Uppercase vs Lowercase in RFC 2119 Key Words", RFC 8174.
 - [SRP] D. Taylor et al., "Using the Secure Remote Password (SRP) Protocol for TLS Authentication", RFC 5054.
-- [SRTP] M. Baugher et al., "The Secure Real-time Transport Protocol (SRTP)", RFC 3711.
+- [SRTP] M. Baugher et al., “The Secure Real-time Transport Protocol (SRTP)”, [RFC 3711](https://www.rfc-editor.org/rfc/rfc3711.html).
+- [SRTP-AES256] D. McGrew, “The Use of AES-192 and AES-256 in Secure RTP”, [RFC 6188](https://www.rfc-editor.org/rfc/rfc6188.html).
+- [AVC-RTP] Y.-K. Wang et al., “RTP Payload Format for H.264 Video”, [RFC 6184](https://www.rfc-editor.org/rfc/rfc6184.html).
 - [HEVC-RTP] Y.-K. Wang et al., "RTP Payload Format for High Efficiency Video Coding (HEVC)", RFC 7798.
 - [H265] ITU-T Recommendation H.265, "High efficiency video coding".
 - [KRB-CFX] L. Zhu et al., "The Kerberos Version 5 GSS-API Mechanism: Version 2", RFC 4121.
@@ -1046,33 +1188,13 @@ This document has no IANA actions.
 | `0x455` | KeyboardInputSource | keyboard metadata |
 | `0x456` | DeviceInfo | device metadata |
 
-## Appendix B. Client URL Conventions (Informative)
+<a id="appendix-c-test-vectors"></a>
 
-This appendix is informative. URL parameters are **not** on-wire protocol; they are client-side configuration. Several deterministically affect on-wire behavior (e.g. a `quality` parameter selects the §8.9.2 tier advertised in `SetEncodings`); others affect only local policy. The `quality`→tier mapping is observed on the wire; other parameter effects are read from client configuration, and value enumeration is a **revision gap**.
-
-### B.1 Parameter Registry
-
-| Parameter | On-wire effect | Notes |
-|---|---|---|
-| `quality` | Selects the `SetEncodings` tier (§8.9.2) | |
-| `control` | `SetModeMessage` mode (§5.7) | |
-| `numVirtualDisplays` | `display_count` (§7.1) | |
-| `displayID` | `SetDisplayMessage` combine/target (§7.4) | |
-| others (`encrypt`, `auth`, `hdr`, `panning`, …) | local policy; value enumeration | **revision gap** |
-
-### B.2 Quality Mapping
-
-`quality` maps to the §8.9.2 tier set; the High / media-init tier advertises `0x3f2, 0x3f3, 0x3ea, zlib, zrle`.
-
-### B.3 Conformance Note
-
-URL conventions are not required for interoperability and are out of scope for §11.
-
-## Appendix C. Test Vectors
+## Appendix B. Test Vectors
 
 This appendix defines test-vector slots for implementers. Vectors that depend on a specific account's secret material are left as TODO; supply them from a controlled test account rather than a production credential. Do not fabricate values.
 
-### C.1 Record-Layer Rekey Vector
+### B.1 Record-Layer Rekey Vector
 
 Demonstrates AES-128-ECB unwrap of the `0x44f` body and CBC activation.
 
@@ -1086,11 +1208,11 @@ EXPECTED:
 PROCEDURE: ECB-decrypt each 16-byte half independently; install as the CBC key/IV (both directions).
 ```
 
-### C.2 First Encrypted Record Vector
+### B.2 First Encrypted Record Vector
 
 ```text
 INPUT:
-  content_key, content_iv : from C.1     TODO
+  content_key, content_iv : from B.1     TODO
   record0_ciphertext      : u16 len || ciphertext   TODO
 EXPECTED:
   plaintext   = AES128-CBC-dec(content_key, content_iv, ciphertext)
@@ -1100,7 +1222,7 @@ EXPECTED:
   CHECK       : SHA1( u32_be(0) || plaintext[0:len-20] ) == integrity
 ```
 
-### C.3 Type-33 SRP Vector
+### B.3 Type-33 SRP Vector
 
 ```text
 INPUT (non-secret, from challenge):
@@ -1113,7 +1235,7 @@ EXPECTED:
   ... A, M1, K, M2 per §4.2.4.6                               TODO
 ```
 
-### C.4 SetDisplayConfiguration Parser Vector
+### B.4 SetDisplayConfiguration Parser Vector
 
 ```text
 INPUT:  a full 0x1d message (308 bytes for display_count=1, mode_count=5)   TODO
@@ -1122,7 +1244,7 @@ EXPECT: message_size = 304; descriptor display_info_size = 296;
         reserved(+0x96) = 7.
 ```
 
-### C.5 Vendor Metadata Parser Vectors
+### B.5 Vendor Metadata Parser Vectors
 
 ```text
 0x453 VendorKeysymEncoding: 22-byte payload
@@ -1138,7 +1260,7 @@ EXPECT: message_size = 304; descriptor display_info_size = 296;
           then 0x38-byte per-display records (scale f64 x2, display_id, global+scaled bounds, flags, pixel format)
 ```
 
-### C.6 SRTP Media Vector
+### B.6 SRTP Media Vector
 
 ```text
 INPUT:
@@ -1158,8 +1280,10 @@ Derived from packet captures, runtime traces, and static analysis of `screenshar
 
 - **Type 30/35/36 live captures.** The transcripts and key-derivations are established by static analysis (§4.2.3/§4.2.5/§4.2.6); only on-wire captures of those branches are still absent (the test host offers only type 33).
 - **Wrap-key rotation across ≥2 rekeys** and sequence-counter non-reset across a second rekey — the per-rekey install path is established (§6.2.1); multi-rekey behavior is unexercised (needs a ≥2-rekey session).
-- **`0x1c` per-stream offer-blob internals** (handed to AVConference) and the server *answer* layout — top-level offer framing (including the `+0x06` `flags` `u32` and the `+0x0a`/`+0x0c`/`+0x0e` offer-length words) is recovered (§10.3). The audio capability-bit-to-codec mapping remains unresolved (§10.3); the earlier field-4 bitrate interpretation is withdrawn. The full offer/answer semantics remain incomplete.
+- **`0x1c` offer/answer semantics.** Remaining gaps include the full reply schema, support for additional audio codecs, the audio capability-bit map and second-video-stream interoperability.
 - **`0x3f3` 3-bit command-code → meaning mapping** — all other MVS framing is recovered (§8.9.4).
 - `0x3ea` rectangle body beyond pre-processing (§8.9.3).
+- **Client→server records over 65498 bytes** (§6.4.2, §6.4.6). It is unknown whether the daemon reassembles a client→server message, such as a large `0x1f` clipboard, split across records.
+- **Unicode keysyms** (§8.1.2). Host handling of `0x01000000 + code point` keysyms, and of raw code points above U+00FF, is untested.
 - **ViewerInfo bits 30/31/32/35/81** (§5.5) — viewer-internal: tested neither in `screensharingd` nor `ScreensharingAgent` (the Agent receives digested flags, not the raw bitmap).
-- **`0x14` MiscStatus `cmd` space** (a live `cmd=4` is unexplained, §8.2.1); **RTCP APP/LTR** ack semantics + server reference-selection on loss (§10.8); **§10.9** dynamic-resolution renegotiation specifics (needs a resize harness); `generation` counter increment semantics (§6.2); and URL-parameter value enumeration (Appendix B).
+- **`0x14` MiscStatus `cmd` space** (a live `cmd=4` is unexplained, §8.2.1); **RTCP APP/LTR** ack semantics + server reference-selection on loss (§10.8); **§10.9** key lifecycle and host-version coverage of dynamic-resolution renegotiation; `generation` counter increment semantics (§6.2).
