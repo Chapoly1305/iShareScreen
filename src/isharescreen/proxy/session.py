@@ -259,6 +259,17 @@ class _PacketGroup(list):
 
 # ── Session ──────────────────────────────────────────────────────────
 
+
+def _is_rtcp_packet(pkt: bytes) -> bool:
+    """RFC 5761 demux for the rtcp-muxed ctrl socket.
+
+    A v2 packet whose second byte with the marker bit cleared is 64..95 is
+    RTCP (packet types 200-207 land at 72-79 after masking); anything else is
+    the host's audio RTP. Note `pkt[1] & 0x7F` can never reach 200, so the
+    RTCP packet-type range must be tested in this masked form."""
+    return len(pkt) >= 2 and (pkt[0] & 0xC0) == 0x80 and 64 <= (pkt[1] & 0x7F) <= 95
+
+
 class Session:
     """Connection + decode pipeline for one Apple HP screen-share session."""
 
@@ -369,7 +380,7 @@ class Session:
         # drain threads do nothing but recvfrom + put_nowait; the
         # process threads do all decrypt + dispatch work.
         self._video_q: queue.Queue[tuple[float, bytes]] = queue.Queue(maxsize=_UDP_DRAIN_QUEUE_MAX)
-        self._ctrl_q: queue.Queue[bytes] = queue.Queue(maxsize=_UDP_DRAIN_QUEUE_MAX)
+        self._ctrl_q: queue.Queue[tuple[bytes, float]] = queue.Queue(maxsize=_UDP_DRAIN_QUEUE_MAX)
         self._video_q_dropped = 0
         self._ctrl_q_dropped = 0
         # RX/TX byte+packet counters. _rx_msg_type_counts[type] tracks
@@ -3321,15 +3332,16 @@ class Session:
             # 101 = AAC-ELD-SBR). Counted here, pre-queue and alongside the ctrl
             # total, so audio+rtcp always sums to ctrl even if the process queue
             # later drops packets under load.
-            if (len(pkt) >= 2 and (pkt[0] & 0xC0) == 0x80
-                    and 64 <= (pkt[1] & 0x7F) <= 95):
+            if _is_rtcp_packet(pkt):
                 self._rx_pkts_rtcp += 1
                 self._rx_bytes_rtcp += len(pkt)
             else:
                 self._rx_pkts_audio += 1
                 self._rx_bytes_audio += len(pkt)
             try:
-                q.put_nowait(pkt)
+                # Wall-clock receive time rides along so SR arrival (and the
+                # DLSR we report) excludes queueing and decrypt delay.
+                q.put_nowait((pkt, time.time()))
             except queue.Full:
                 self._ctrl_q_dropped += 1
 
@@ -3340,22 +3352,18 @@ class Session:
         q = self._ctrl_q
         while not self._stop_evt.is_set():
             try:
-                pkt = q.get(timeout=_UDP_RECV_TIMEOUT_S)
+                pkt, t_rx = q.get(timeout=_UDP_RECV_TIMEOUT_S)
             except queue.Empty:
                 continue
-            # Classify: RTP version-2 + non-RTCP PT = audio RTP packet.
-            if (
-                len(pkt) >= 2
-                and (pkt[0] & 0xC0) == 0x80
-                and not (200 <= (pkt[1] & 0x7F) <= 207)
-            ):
+            # Same RFC 5761 split as the drain loop: non-RTCP = audio RTP.
+            if not _is_rtcp_packet(pkt):
                 self._handle_audio_rtp(pkt)
                 continue
             # Otherwise SRTCP.
             decrypted = srtcp_dec.unprotect(pkt)
             if decrypted is None:
                 continue
-            for ssrc, ntp_mid32, arrival in parse_sr_arrivals(decrypted):
+            for ssrc, ntp_mid32, arrival in parse_sr_arrivals(decrypted, now=t_rx):
                 self._server_sr[ssrc] = (ntp_mid32, arrival)
 
     def _handle_audio_rtp(self, pkt: bytes) -> None:

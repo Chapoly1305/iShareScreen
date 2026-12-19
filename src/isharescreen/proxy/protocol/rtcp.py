@@ -203,10 +203,14 @@ def build_rr(
     return bytes(out)
 
 
-def parse_sr_arrivals(data: bytes) -> list[tuple[int, int, float]]:
-    """Walk a compound RTCP buffer and return SR arrivals as (ssrc, ntp_mid32, now)."""
+def parse_sr_arrivals(data: bytes, now: float | None = None) -> list[tuple[int, int, float]]:
+    """Walk a compound RTCP buffer and return SR arrivals as (ssrc, ntp_mid32, now).
+
+    Pass `now` as the wall-clock receive time (time.time()) so the DLSR later
+    reported in RRs excludes our own queueing and decrypt delay."""
     out: list[tuple[int, int, float]] = []
-    now = time.time()
+    if now is None:
+        now = time.time()
     pos = 0
     while pos + 4 <= len(data):
         b0, pt, length = struct.unpack(">BBH", data[pos:pos + 4])

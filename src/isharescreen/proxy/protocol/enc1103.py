@@ -41,6 +41,21 @@ log = logging.getLogger(__name__)
 _MAC_LEN = 20  # plain SHA-1-160 tag (not HMAC)
 _BLOCK = 16    # AES-128 block size
 _DECRYPT_COUNTER_WINDOW = 6  # forgive up to 6-message gaps from server
+# Both the inner plaintext length and the outer ciphertext length are u16.
+# The ciphertext is 2 + plaintext + pad + MAC, padded to a 16-byte multiple,
+# so the largest frame is 65520 bytes and the largest plaintext 65498.
+MAX_RECORD_PLAINTEXT = (0xFFFF // _BLOCK) * _BLOCK - 2 - _MAC_LEN
+
+
+class RecordTooLarge(ValueError):
+    """A control-channel record does not fit in one enc1103 frame."""
+
+
+def _check_record_size(plaintext: bytes) -> None:
+    if len(plaintext) > MAX_RECORD_PLAINTEXT:
+        raise RecordTooLarge(
+            f"enc1103 record of {len(plaintext)} bytes exceeds "
+            f"{MAX_RECORD_PLAINTEXT}-byte frame limit")
 
 
 class StreamCipher:
@@ -72,6 +87,7 @@ class StreamCipher:
     def _encrypt_locked(self, plaintext: bytes) -> bytes:
         """Encrypt one record. Caller MUST hold `self._lock` — the record
         counter increment and the returned bytes must stay paired."""
+        _check_record_size(plaintext)
         counter = self._enc_ctr
         pad = (-(2 + len(plaintext) + _MAC_LEN)) % _BLOCK
         framed = struct.pack(">H", len(plaintext)) + plaintext + b"\x00" * pad
@@ -101,7 +117,14 @@ class StreamCipher:
             sock.sendall(enc)
 
     def encrypt_and_send_many(self, sock, records) -> None:
-        """Batch ordered records into one TCP write without interleaving counters."""
+        """Batch ordered records into one TCP write without interleaving counters.
+
+        Every record is size-checked before any is encrypted: a failure
+        midway would advance the CBC chain and record counter for records
+        that never reach the wire and desync the server permanently."""
+        records = list(records)
+        for record in records:
+            _check_record_size(record)
         with self._lock:
             payload = b"".join(self._encrypt_locked(record) for record in records)
             if payload:
@@ -157,4 +180,4 @@ class StreamCipher:
         return out, pos
 
 
-__all__ = ["StreamCipher"]
+__all__ = ["MAX_RECORD_PLAINTEXT", "RecordTooLarge", "StreamCipher"]

@@ -638,13 +638,24 @@ async function main() {
   const enc = new TextEncoder();
   let buttonMask = 0;
 
-  function inWindowToCanvas(ev) {
+  // Last host-space pointer position, used when a release arrives with no
+  // mappable coordinates (window blur, tab hidden).
+  let lastXY = [0, 0];
+  // clamp=true pins out-of-canvas positions to the nearest edge pixel: used
+  // while a button is held so drags and releases past the edge still reach
+  // the host instead of leaving the button stuck down.
+  function inWindowToCanvas(ev, clamp = false) {
     if (intrinsic.w === 0) return null;
     const rect = canvas.getBoundingClientRect();
-    const px = (ev.clientX - rect.left) / rect.width;
-    const py = (ev.clientY - rect.top) / rect.height;
-    if (px < 0 || py < 0 || px >= 1 || py >= 1) return null;
-    return [Math.floor(px * intrinsic.w), Math.floor(py * intrinsic.h)];
+    let px = (ev.clientX - rect.left) / rect.width;
+    let py = (ev.clientY - rect.top) / rect.height;
+    if (px < 0 || py < 0 || px >= 1 || py >= 1) {
+      if (!clamp) return null;
+      px = Math.min(Math.max(px, 0), 0.999999);
+      py = Math.min(Math.max(py, 0), 0.999999);
+    }
+    lastXY = [Math.floor(px * intrinsic.w), Math.floor(py * intrinsic.h)];
+    return lastXY;
   }
 
   async function send(obj) {
@@ -747,7 +758,7 @@ async function main() {
   }
 
   canvas.addEventListener("mousemove", (e) => {
-    const xy = inWindowToCanvas(e);
+    const xy = inWindowToCanvas(e, buttonMask !== 0);
     if (xy) {
       pendingMove = xy;
       if (moveTimer === null) moveTimer = setTimeout(flushMove, 4);
@@ -770,14 +781,30 @@ async function main() {
     buttonMask |= buttonBit(e.button);
     send({type: "mouse", buttons: buttonMask, x: xy[0], y: xy[1], seq: mouseSeq++ >>> 0});
   });
+  // Capture the mouse on press so the matching mouseup (and drag moves) are
+  // delivered to the canvas even when released outside it; the browser
+  // releases the capture on pointerup.
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "mouse" && e.target === canvas) {
+      try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* not capturable */ }
+    }
+  });
   canvas.addEventListener("mouseup", (e) => {
     e.preventDefault();
-    const xy = inWindowToCanvas(e);
-    if (!xy) return;
+    const bit = buttonBit(e.button);
+    if (!(buttonMask & bit)) return;  // press began outside the canvas
+    const xy = inWindowToCanvas(e, true) || lastXY;
     flushMove();
-    buttonMask &= ~buttonBit(e.button);
+    buttonMask &= ~bit;
     send({type: "mouse", buttons: buttonMask, x: xy[0], y: xy[1], seq: mouseSeq++ >>> 0});
   });
+  // Losing focus (Cmd-Tab, tab switch) can swallow the mouseup entirely.
+  function releaseAllButtons() {
+    if (buttonMask === 0) return;
+    flushMove();
+    buttonMask = 0;
+    send({type: "mouse", buttons: 0, x: lastXY[0], y: lastXY[1], seq: mouseSeq++ >>> 0});
+  }
   canvas.addEventListener("contextmenu", (e) => e.preventDefault());
   // Wheel: convert both axes to integer ticks for the host's
   // RFB scroll-button protocol. macOS's native scroll has velocity
@@ -824,16 +851,67 @@ async function main() {
     send({type: "scroll", x: xy[0], y: xy[1], dx: ticks[0], dy: ticks[1]});
   }, { passive: false });
 
+  // Physical key (e.code) -> keysym sent on keydown. The keyup must release
+  // the SAME keysym: e.key differs between down and up when a modifier
+  // changes in between (Shift+1 = "!" down, "1" up), which would leave the
+  // key held on the host.
+  const heldKeys = new Map();
+  const MODIFIER_KEYSYMS = new Set([0xffe1, 0xffe2, 0xffe3, 0xffe4, 0xffe5,
+                                    0xffe7, 0xffe8, 0xffe9, 0xffea, 0xffeb, 0xffec]);
+  function keyId(e) { return e.code || e.key; }
+  function releaseKey(id) {
+    const ks = heldKeys.get(id);
+    if (ks === undefined) return;
+    heldKeys.delete(id);
+    send({type: "key", down: false, keysym: ks});
+  }
+  function releaseAllKeys() {
+    // Non-modifiers first so the host never sees a bare modified key-up.
+    const ids = [...heldKeys.keys()];
+    ids.sort((a, b) => MODIFIER_KEYSYMS.has(heldKeys.get(a)) - MODIFIER_KEYSYMS.has(heldKeys.get(b)));
+    for (const id of ids) releaseKey(id);
+  }
   document.addEventListener("keydown", (e) => {
     if (e.metaKey && e.key === "w") return;  // let the user close the tab
     e.preventDefault();
-    const ks = keysymFromEvent(e);
-    if (ks) send({type: "key", down: true, keysym: ks});
+    const id = keyId(e);
+    const prev = heldKeys.get(id);
+    let ks;
+    if (e.repeat && prev !== undefined) {
+      ks = prev;  // auto-repeat keeps the keysym it went down with
+    } else {
+      ks = keysymFromEvent(e);
+      // A stale entry (macOS drops keyups under Cmd) for a different keysym
+      // must be released before the new press goes down.
+      if (prev !== undefined && prev !== ks) releaseKey(id);
+    }
+    if (!ks) return;
+    heldKeys.set(id, ks);
+    send({type: "key", down: true, keysym: ks});
   });
   document.addEventListener("keyup", (e) => {
     e.preventDefault();
-    const ks = keysymFromEvent(e);
-    if (ks) send({type: "key", down: false, keysym: ks});
+    const id = keyId(e);
+    if (heldKeys.has(id)) {
+      releaseKey(id);
+    } else {
+      const ks = keysymFromEvent(e);
+      if (ks) send({type: "key", down: false, keysym: ks});
+    }
+    // macOS browsers fire no keyup for keys pressed while Cmd is held, so
+    // Cmd+C would leave "c" down on the host. Release everything still held
+    // when Cmd itself goes up.
+    if (e.key === "Meta") {
+      for (const [hid, ks] of [...heldKeys]) {
+        if (!MODIFIER_KEYSYMS.has(ks)) releaseKey(hid);
+      }
+    }
+  });
+  // Focus loss (Cmd-Tab, clicking another window, hiding the tab) swallows
+  // the matching keyup/mouseup events; release everything on the host.
+  window.addEventListener("blur", () => { releaseAllKeys(); releaseAllButtons(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") { releaseAllKeys(); releaseAllButtons(); }
   });
 
   // --- video stream reader --------------------------------------------
@@ -1261,9 +1339,52 @@ function readBE64(buf, off) {
 
 // Minimal JS keycode → X11 keysym map. Covers letters, digits,
 // arrows, Enter/Tab/Esc/Backspace, modifiers. Add as needed.
+const IS_MAC = /Mac/.test(navigator.platform || navigator.userAgent);
+
+// Unmodified character per physical key in the user's layout (Chromium only;
+// elsewhere we fall back to US positions below).
+let layoutMap = null;
+if (navigator.keyboard && navigator.keyboard.getLayoutMap) {
+  navigator.keyboard.getLayoutMap().then((m) => { layoutMap = m; }).catch(() => {});
+}
+const US_BASE_PUNCT = {
+  Backquote: "`", Minus: "-", Equal: "=", BracketLeft: "[", BracketRight: "]",
+  Backslash: "\\", Semicolon: ";", Quote: "'", Comma: ",", Period: ".", Slash: "/",
+};
+function baseCharForCode(code) {
+  const mapped = layoutMap && layoutMap.get(code);
+  if (mapped && [...mapped].length === 1) return mapped;
+  let m = /^Key([A-Z])$/.exec(code);
+  if (m) return m[1].toLowerCase();
+  m = /^Digit([0-9])$/.exec(code);
+  if (m) return m[1];
+  return US_BASE_PUNCT[code] || null;
+}
+
+// X11 keysym for one character: Latin-1 maps directly, everything else
+// uses the Unicode keysym range (0x01000000 + code point).
+function charKeysym(ch) {
+  const cp = ch.codePointAt(0);
+  return cp <= 0xff ? cp : (0x01000000 | cp);
+}
+
 function keysymFromEvent(e) {
   const k = e.key;
-  if (k.length === 1) return k.charCodeAt(0);
+  // macOS Option composes characters locally (Option+a = "å", Option+e or
+  // Option+` = dead key). The Option modifier itself is forwarded to the
+  // host, which composes on its side, so send the layout's base key instead.
+  // Plain ASCII results (e.g. "@" from Option+L on German layouts) pass through.
+  if (IS_MAC && e.altKey && e.code) {
+    const plainAscii = k.length === 1 && k >= " " && k <= "~";
+    if (!plainAscii) {
+      const base = baseCharForCode(e.code);
+      if (base) {
+        return charKeysym(e.shiftKey && base.toLowerCase() !== base.toUpperCase()
+          ? base.toUpperCase() : base);
+      }
+    }
+  }
+  if ([...k].length === 1) return charKeysym(k);
   const M = {
     Enter: 0xff0d, Tab: 0xff09, Backspace: 0xff08, Escape: 0xff1b,
     ArrowLeft: 0xff51, ArrowUp: 0xff52, ArrowRight: 0xff53, ArrowDown: 0xff54,
@@ -1275,7 +1396,7 @@ function keysymFromEvent(e) {
     // screensharingd maps Meta_L to Option and Alt_L to Command, so a Mac's
     // Option key is sent as Meta_L; a PC's Alt (Command's position) stays Alt_L.
     Shift: 0xffe1, Control: 0xffe3, Meta: 0xffeb,
-    Alt: /Mac/.test(navigator.platform || navigator.userAgent) ? 0xffe7 : 0xffe9,
+    Alt: IS_MAC ? 0xffe7 : 0xffe9,
     CapsLock: 0xffe5,
   };
   return M[k] || 0;

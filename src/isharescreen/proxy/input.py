@@ -30,7 +30,7 @@ from .protocol.clipboard import (
     build_clipboard_request,
     build_clipboard_send,
 )
-from .protocol.enc1103 import StreamCipher
+from .protocol.enc1103 import MAX_RECORD_PLAINTEXT, RecordTooLarge, StreamCipher
 from .protocol.rfb import (
     BTN_SCROLL_DOWN,
     BTN_SCROLL_LEFT,
@@ -208,7 +208,15 @@ class InputController:
         proper utf-8 flavor so paste actually works."""
         if not text:
             return
-        self._send(build_clipboard_send(text))
+        msg = build_clipboard_send(text)
+        if self._cipher is not None and len(msg) > MAX_RECORD_PLAINTEXT:
+            # One enc1103 frame carries at most ~64 KB. Sending a larger
+            # record would fail inside the writer; skip it instead.
+            log.warning("clipboard not sent to host: %d-byte compressed record "
+                        "exceeds the %d-byte control frame limit",
+                        len(msg), MAX_RECORD_PLAINTEXT)
+            return
+        self._send(msg)
 
     def send_record(self, payload: bytes) -> None:
         """Send an already-built control message in input/control order."""
@@ -236,6 +244,8 @@ class InputController:
                 else:
                     self._sock.sendall(payload)
                 self.tx_pkts += 1
+            except RecordTooLarge as e:
+                log.warning("input record dropped: %s", e)
             except OSError as e:
                 log.debug("input send dropped: %s", e)
 
@@ -300,17 +310,22 @@ class AsyncInputController(InputController):
                 if not self._commands:
                     return
                 batch = [self._commands.popleft() for _ in range(min(64, len(self._commands)))]
-            payloads = []
-            for kind, value in batch:
-                if kind == "record":
-                    payloads.append(value)
-                else:
-                    buttons, x, y = value
-                    x, y = max(0, min(self._w-1, int(x))), max(0, min(self._h-1, int(y)))
-                    payloads.append(_build_msg10_pointer(self._cipher.cbc_key, buttons, x, y)
-                                    if self._cipher is not None else
-                                    build_pointer_event(buttons=buttons, x=x, y=y))
             try:
+                payloads = []
+                for kind, value in batch:
+                    if kind == "record":
+                        if self._cipher is not None and len(value) > MAX_RECORD_PLAINTEXT:
+                            log.warning("input record dropped: %d bytes exceeds the "
+                                        "%d-byte control frame limit",
+                                        len(value), MAX_RECORD_PLAINTEXT)
+                            continue
+                        payloads.append(value)
+                    else:
+                        buttons, x, y = value
+                        x, y = max(0, min(self._w-1, int(x))), max(0, min(self._h-1, int(y)))
+                        payloads.append(_build_msg10_pointer(self._cipher.cbc_key, buttons, x, y)
+                                        if self._cipher is not None else
+                                        build_pointer_event(buttons=buttons, x=x, y=y))
                 with self._lock:
                     if self._closed:
                         return
@@ -319,8 +334,15 @@ class AsyncInputController(InputController):
                     else:
                         self._sock.sendall(b"".join(payloads))
                     self.tx_pkts += len(payloads)
-            except OSError as exc:
-                log.debug("input writer stopped: %s", exc)
+            except Exception as exc:
+                # Any failure here (building payloads, encrypting, sending) is
+                # fatal for the control stream: records may be partly encrypted
+                # or written. Close the socket so the session tears down
+                # instead of queueing input to a dead writer thread.
+                if isinstance(exc, OSError):
+                    log.debug("input writer stopped: %s", exc)
+                else:
+                    log.exception("input writer failed")
                 with self._ready:
                     self._writer_closed = True
                     self._commands.clear()
