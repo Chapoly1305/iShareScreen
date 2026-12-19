@@ -103,7 +103,9 @@ def test_form_has_advanced_controls_and_secret_free_storage_allowlist(monkeypatc
     assert "'codec'" in fields and "'decoder'" in fields
     assert "localStorage.setItem" in html
     assert "'bandwidth_mbps'" in fields
-    assert 'type="range" id="bandwidth"' in html
+    assert '<select name="bandwidth_mbps" id="bandwidth">' in html
+    for value in ("1", "10", "30", "200"):
+        assert f'<option value="{value}"' in html
 
 
 def test_new_login_defaults_to_srp_without_remembering_password(monkeypatch):
