@@ -54,10 +54,22 @@ For text content `primary_uti` is "public.utf8-plain-text" and
 """
 from __future__ import annotations
 
+import logging
 import struct
+import time
 import zlib
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
+
+log = logging.getLogger(__name__)
+
+# Largest compressed clipboard accepted from the host. Bounds memory when a
+# header is corrupt; real clipboards are far smaller.
+MAX_INBOUND_COMPRESSED = 64 * 1024 * 1024
+# Continuation frames of one send arrive back to back. If they stop for this
+# long the header was bogus or frames were lost: abandon the reassembly so
+# later cursor, layout and status messages are handled normally again.
+REASSEMBLY_TIMEOUT_S = 2.0
 
 
 MSG_AUTO_PASTEBOARD = 0x15
@@ -209,15 +221,49 @@ class ClipboardReassembler:
     complete, else None. The caller is responsible for routing only
     appropriate frames to this reassembler — see `in_progress`."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        max_compressed: int = MAX_INBOUND_COMPRESSED,
+        timeout_s: float = REASSEMBLY_TIMEOUT_S,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._buf = bytearray()
-        self._expected = 0
+        self._expected = 0       # total bytes of the send in progress (0 = idle)
+        self._received = 0
+        self._discard = False    # oversized send: consume it without buffering
         self._frames = 0
         self._last_frame_count = 0
+        self._max_compressed = max_compressed
+        self._timeout_s = timeout_s
+        self._clock = clock
+        self._last_feed = 0.0
 
     @property
     def in_progress(self) -> bool:
-        return bool(self._buf)
+        """True while a multi-frame send is being collected (or discarded).
+        A send that has received nothing for `timeout_s` is abandoned here,
+        so the caller routes the next message through normal dispatch."""
+        if self._expected and self._clock() - self._last_feed > self._timeout_s:
+            log.warning("abandoning clipboard reassembly: %d of %d bytes after %d frames, "
+                        "no data for %.1f s", self._received, self._expected,
+                        self._frames, self._timeout_s)
+            self._reset()
+        return bool(self._expected)
+
+    def touch(self) -> None:
+        """Note that control-channel bytes arrived. A large continuation
+        record can take a while on a slow link; receiving any of its bytes
+        keeps the reassembly alive."""
+        if self._expected:
+            self._last_feed = self._clock()
+
+    def _reset(self) -> None:
+        self._buf.clear()
+        self._expected = 0
+        self._received = 0
+        self._discard = False
+        self._frames = 0
 
     @property
     def last_frame_count(self) -> int:
@@ -227,7 +273,7 @@ class ClipboardReassembler:
         return self._last_frame_count
 
     def feed(self, msg: bytes) -> Optional[bytes]:
-        if not self._buf:
+        if not self._expected:
             if not msg or msg[0] != MSG_CLIPBOARD_SEND:
                 return None
             hdr = parse_clipboard_send_header(msg)
@@ -235,17 +281,22 @@ class ClipboardReassembler:
                 return None
             _, _, _, compressed = hdr
             self._expected = 16 + compressed
-            self._buf.extend(msg)
-            self._frames = 1
-        else:
-            self._buf.extend(msg)
-            self._frames += 1
-        if len(self._buf) >= self._expected:
-            full = bytes(self._buf[:self._expected])
-            self._buf.clear()
-            self._expected = 0
-            self._last_frame_count = self._frames
             self._frames = 0
+            if compressed > self._max_compressed:
+                # Still consume its continuation frames, or they would be
+                # dispatched as unrelated top-level messages.
+                log.warning("discarding clipboard send: %d compressed bytes exceeds %d",
+                            compressed, self._max_compressed)
+                self._discard = True
+        self._frames += 1
+        self._received += len(msg)
+        if not self._discard:
+            self._buf.extend(msg)
+        self._last_feed = self._clock()
+        if self._received >= self._expected:
+            full = None if self._discard else bytes(self._buf[:self._expected])
+            self._last_frame_count = self._frames
+            self._reset()
             return full
         return None
 

@@ -43,6 +43,26 @@ from .protocol.rfb import (
 
 log = logging.getLogger(__name__)
 
+_SCROLL_BITS = BTN_SCROLL_UP | BTN_SCROLL_DOWN | BTN_SCROLL_LEFT | BTN_SCROLL_RIGHT
+# Wheel ticks accepted per axis per scroll_event call. The frontends already
+# send at most 50; this bounds untrusted callers (the browser bridge).
+MAX_SCROLL_TICKS = 64
+# Ticks one queued scroll command may accumulate while the writer is behind.
+_MAX_PENDING_SCROLL_TICKS = 256
+
+
+def _scroll_steps(dx, dy) -> list[tuple[int, int]]:
+    """(scroll bit, tick count) per axis, vertical first, clamped."""
+    steps = []
+    for delta, negative, positive in (
+        (dy, BTN_SCROLL_UP, BTN_SCROLL_DOWN),
+        (dx, BTN_SCROLL_LEFT, BTN_SCROLL_RIGHT),
+    ):
+        ticks = min(abs(int(delta)), MAX_SCROLL_TICKS)
+        if ticks:
+            steps.append((negative if delta < 0 else positive, ticks))
+    return steps
+
 
 def _build_msg10_pointer(
     cbc_key: bytes, buttons: int, x: int, y: int,
@@ -104,6 +124,9 @@ class InputController:
         self._alt_session = alt_session
         self._lock = threading.Lock()
         self._closed = False
+        # Mouse buttons currently held on the host, so a scroll tick keeps
+        # them pressed instead of releasing a drag.
+        self._held_buttons = 0
         # Cumulative TX packet counter; Session reads it for the
         # periodic profile log so the operator can confirm iss is
         # actually sending input (mouse/key/clipboard) to the host.
@@ -125,6 +148,7 @@ class InputController:
     # ── public event API ──────────────────────────────────────────────
 
     def pointer_event(self, buttons: int, x: int, y: int) -> None:
+        self._held_buttons = int(buttons) & ~_SCROLL_BITS
         cx = max(0, min(self._w - 1, int(x)))
         cy = max(0, min(self._h - 1, int(y)))
         if self._cipher is not None:
@@ -150,15 +174,14 @@ class InputController:
         scroll with bits 5/6 (see docs/apple_vnc_rfc.md, section 8.1.1).
         Each tick uses a press/release pair. Emit the axes separately: the
         host checks scroll bits in order and handles only one per event.
+        Buttons held for a drag stay set in every event, so scrolling does
+        not release them. At most `MAX_SCROLL_TICKS` ticks per axis are sent.
         """
-        for delta, negative, positive in (
-            (dy, BTN_SCROLL_UP, BTN_SCROLL_DOWN),
-            (dx, BTN_SCROLL_LEFT, BTN_SCROLL_RIGHT),
-        ):
-            bit = negative if delta < 0 else positive
-            for _ in range(abs(int(delta))):
-                self.pointer_event(bit, x, y)
-                self.pointer_event(0, x, y)
+        held = self._held_buttons
+        for bit, ticks in _scroll_steps(dx, dy):
+            for _ in range(ticks):
+                self.pointer_event(held | bit, x, y)
+                self.pointer_event(held, x, y)
 
     def key_event(self, down: bool, keysym: int) -> None:
         if not keysym:
@@ -272,11 +295,19 @@ class AsyncInputController(InputController):
         with self._ready:
             if self._writer_closed:
                 return
-            if (kind == "pointer" and self._commands
-                    and self._commands[-1][0] == kind
-                    and self._commands[-1][1][0] == value[0]):
+            tail = self._commands[-1] if self._commands else None
+            if (kind == "pointer" and tail is not None
+                    and tail[0] == kind
+                    and tail[1][0] == value[0]):
                 self._commands[-1] = (kind, value)
                 self.coalesced_moves += 1
+            elif (kind == "scroll" and tail is not None and tail[0] == kind
+                    and tail[1][:2] == value[:2]
+                    and tail[1][2] + value[2] <= _MAX_PENDING_SCROLL_TICKS):
+                # Same held mask and direction: one command per gesture
+                # instead of two queue entries per tick.
+                held, bit, ticks, _x, _y = tail[1]
+                self._commands[-1] = (kind, (held, bit, ticks + value[2], value[3], value[4]))
             else:
                 if len(self._commands) >= 4096:
                     # A jammed control connection cannot safely lose key/button
@@ -300,8 +331,20 @@ class AsyncInputController(InputController):
             self._queued_buttons = buttons
             self._enqueue(kind, (buttons, x, y))
 
+    def scroll_event(self, x, y, dx, dy):
+        with self._ready:
+            held = self._queued_buttons & ~_SCROLL_BITS
+            for bit, ticks in _scroll_steps(dx, dy):
+                self._enqueue("scroll", (held, bit, ticks, x, y))
+
     def _send(self, payload):
         self._enqueue("record", payload)
+
+    def _pointer_payload(self, buttons, x, y):
+        x, y = max(0, min(self._w-1, int(x))), max(0, min(self._h-1, int(y)))
+        if self._cipher is not None:
+            return _build_msg10_pointer(self._cipher.cbc_key, buttons, x, y)
+        return build_pointer_event(buttons=buttons, x=x, y=y)
 
     def _write_loop(self):
         while True:
@@ -320,12 +363,14 @@ class AsyncInputController(InputController):
                                         len(value), MAX_RECORD_PLAINTEXT)
                             continue
                         payloads.append(value)
+                    elif kind == "scroll":
+                        held, bit, ticks, x, y = value
+                        press = self._pointer_payload(held | bit, x, y)
+                        release = self._pointer_payload(held, x, y)
+                        for _ in range(ticks):
+                            payloads += (press, release)
                     else:
-                        buttons, x, y = value
-                        x, y = max(0, min(self._w-1, int(x))), max(0, min(self._h-1, int(y)))
-                        payloads.append(_build_msg10_pointer(self._cipher.cbc_key, buttons, x, y)
-                                        if self._cipher is not None else
-                                        build_pointer_event(buttons=buttons, x=x, y=y))
+                        payloads.append(self._pointer_payload(*value))
                 with self._lock:
                     if self._closed:
                         return

@@ -28,6 +28,7 @@ been consumed.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import logging
 import struct
 import threading
@@ -45,6 +46,24 @@ _DECRYPT_COUNTER_WINDOW = 6  # forgive up to 6-message gaps from server
 # The ciphertext is 2 + plaintext + pad + MAC, padded to a 16-byte multiple,
 # so the largest frame is 65520 bytes and the largest plaintext 65498.
 MAX_RECORD_PLAINTEXT = (0xFFFF // _BLOCK) * _BLOCK - 2 - _MAC_LEN
+
+
+# Smallest valid frame: 2-byte length + empty body + 20-byte MAC, padded to 32.
+_MIN_CIPHERTEXT = 32
+# Consecutive MAC misses tolerated before the receive stream is declared lost.
+# The counter window already absorbs small gaps (`_DECRYPT_COUNTER_WINDOW`).
+_MAX_CONSECUTIVE_MAC_FAILURES = 8
+
+
+class StreamDesync(RuntimeError):
+    """The inbound record stream can no longer be decrypted.
+
+    `messages` holds the messages decrypted before the failure, which the
+    caller should still dispatch."""
+
+    def __init__(self, reason: str, messages: Optional[list] = None) -> None:
+        super().__init__(reason)
+        self.messages = messages or []
 
 
 class RecordTooLarge(ValueError):
@@ -82,6 +101,12 @@ class StreamCipher:
         self._dec = AES.new(cbc_key, AES.MODE_CBC, iv=cbc_iv)
         self._enc_ctr = 0
         self._dec_ctr = 0
+        # Received bytes of a frame that has not fully arrived yet. Kept on
+        # the cipher so the negotiation readers and the session's receive
+        # loop share one stream: dropping a partial frame would break both
+        # the framing and the CBC chain.
+        self._rx_pending = bytearray()
+        self._mac_failures = 0
         self._lock = threading.Lock()
 
     def _encrypt_locked(self, plaintext: bytes) -> bytes:
@@ -148,36 +173,74 @@ class StreamCipher:
             plaintext = self._dec.decrypt(ciphertext)
             ctr_start = self._dec_ctr
             self._dec_ctr += 1
-        if len(ciphertext) <= _MAC_LEN:
-            return plaintext
+        if len(ciphertext) < _MIN_CIPHERTEXT:
+            # Too short to carry a length, a body and a MAC: never valid.
+            self._mac_failures += 1
+            return None
         body, mac = plaintext[:-_MAC_LEN], plaintext[-_MAC_LEN:]
         for c in range(max(0, ctr_start - 1), ctr_start + _DECRYPT_COUNTER_WINDOW):
-            if mac == hashlib.sha1(struct.pack(">I", c) + body).digest():
+            if hmac.compare_digest(mac, hashlib.sha1(struct.pack(">I", c) + body).digest()):
                 # Resync decoder counter to the matched value (+1).
                 with self._lock:
                     self._dec_ctr = c + 1
+                self._mac_failures = 0
                 inner_len = struct.unpack(">H", body[0:2])[0]
                 return body[2:2 + inner_len]
+        self._mac_failures += 1
+        log.debug("enc1103 MAC mismatch (counter %d, %d in a row)",
+                  ctr_start, self._mac_failures)
         return None
 
     def decrypt_stream(self, data: bytes) -> tuple[list[bytes], int]:
         """Decrypt as many enc1103-framed messages as fit in `data`. Stops at
-        the first incomplete frame.
+        the first incomplete or invalid frame.
 
         Returns ``(messages, consumed_bytes)`` so streaming consumers can
-        keep the unconsumed tail in their buffer for the next call.
+        keep the unconsumed tail in their buffer for the next call. Prefer
+        `feed`, which keeps that tail itself and reports desyncs.
         """
+        out, pos, _error = self._decrypt_frames(data)
+        return out, pos
+
+    @property
+    def rx_pending(self) -> int:
+        """Bytes of a partially received frame held for the next `feed`."""
+        return len(self._rx_pending)
+
+    def feed(self, data: bytes) -> list[bytes]:
+        """Append received bytes and return every complete message.
+
+        A trailing partial frame is kept for the next call, so callers can
+        pass each `recv()` chunk as it arrives. Raises `StreamDesync` when a
+        frame header is invalid or too many MACs fail in a row: the stream
+        cannot recover, and waiting for more bytes would only grow the
+        buffer. Messages decrypted before the failure ride on the exception.
+        """
+        if data:
+            self._rx_pending += data
+        out, pos, error = self._decrypt_frames(self._rx_pending)
+        del self._rx_pending[:pos]
+        if error is not None:
+            self._rx_pending.clear()
+            raise StreamDesync(error, out)
+        return out
+
+    def _decrypt_frames(self, data) -> tuple[list[bytes], int, Optional[str]]:
         out: list[bytes] = []
         pos = 0
         while pos + 2 <= len(data):
             length = struct.unpack(">H", data[pos:pos + 2])[0]
-            if length == 0 or length % _BLOCK != 0 or pos + 2 + length > len(data):
+            if length < _MIN_CIPHERTEXT or length % _BLOCK != 0:
+                return out, pos, f"invalid enc1103 frame length {length}"
+            if pos + 2 + length > len(data):
                 break
-            msg = self.decrypt_message(data[pos + 2:pos + 2 + length])
+            msg = self.decrypt_message(bytes(data[pos + 2:pos + 2 + length]))
             pos += 2 + length
             if msg is not None:
                 out.append(msg)
-        return out, pos
+            elif self._mac_failures >= _MAX_CONSECUTIVE_MAC_FAILURES:
+                return out, pos, f"{self._mac_failures} consecutive enc1103 MAC failures"
+        return out, pos, None
 
 
-__all__ = ["MAX_RECORD_PLAINTEXT", "RecordTooLarge", "StreamCipher"]
+__all__ = ["MAX_RECORD_PLAINTEXT", "RecordTooLarge", "StreamCipher", "StreamDesync"]

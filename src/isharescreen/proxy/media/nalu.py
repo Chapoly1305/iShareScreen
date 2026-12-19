@@ -14,7 +14,9 @@ Single-picture streams (tilesPerFrame=1) omit these fields; callers pass
 from __future__ import annotations
 
 import struct
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional, Sequence, TypeVar
+
+_T = TypeVar("_T")
 
 
 # HEVC NAL unit types we care about.
@@ -26,6 +28,29 @@ NAL_FRAGMENTATION = 49
 
 # IDR / IRAP NAL unit types: BLA_W_LP (16) through CRA_NUT (21).
 IDR_RANGE = range(16, 22)
+
+
+def sort_by_rtp_seq(items: Iterable[_T], seq: Callable[[_T], int] = lambda x: x[0]) -> list[_T]:
+    """Order one RTP group by 16-bit sequence number, including 65535→0 wrap.
+
+    Sorts numerically, then starts right after the largest circular gap. For
+    an unwrapped run the largest gap is the closing wrap-around one, so the
+    numeric order is kept; for 65534,65535,0,1 the gap is 1→65534 and the
+    result is 65534,65535,0,1. Anchoring on min() or max() instead misorders
+    one of those ordinary cases."""
+    ordered = sorted(items, key=seq)
+    n = len(ordered)
+    # Fast path (the common case): a span of at most half the sequence space
+    # cannot straddle the wrap, so numeric order is already correct.
+    if n < 2 or seq(ordered[-1]) - seq(ordered[0]) <= 0x8000:
+        return ordered
+    best_gap, best_i = -1, n - 1
+    for i in range(n):
+        gap = (seq(ordered[(i + 1) % n]) - seq(ordered[i])) & 0xFFFF
+        if gap > best_gap:
+            best_gap, best_i = gap, i
+    start = (best_i + 1) % n
+    return ordered[start:] + ordered[:start]
 
 
 def reassemble_group(payloads: Iterable[bytes], *, has_donl: bool = True) -> list[bytes]:

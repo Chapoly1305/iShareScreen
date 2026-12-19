@@ -36,11 +36,11 @@ class MediaStartupDiagnosticsTests(unittest.TestCase):
         sock = Mock()
         sock.recv.side_effect = [b"encrypted", socket.timeout()]
         cipher = Mock()
-        cipher.decrypt_stream.return_value = ([message], b"")
+        cipher.feed.return_value = [message]
         with self.assertLogs("isharescreen.proxy.protocol.media_diagnostics", "INFO") as logs:
             _drain_through_cipher(sock, cipher, timeout=0.5)
         self.assertIn("video=5911 flags=0x1", logs.output[0])
-        cipher.decrypt_stream.assert_called_once_with(b"encrypted")
+        cipher.feed.assert_called_once_with(b"encrypted")
 
     def test_unknown_rectangle_does_not_log_embedded_false_announcement(self):
         from isharescreen.proxy.protocol.media_diagnostics import log_media_transport

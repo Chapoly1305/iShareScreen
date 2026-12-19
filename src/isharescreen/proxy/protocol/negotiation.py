@@ -927,7 +927,7 @@ def _read_until_enc1103(
 
     if pos < len(init):
         # Advance the recv counter; inspect (never consume) any media replies.
-        messages, _ = cipher.decrypt_stream(bytes(init[pos:]))
+        messages = cipher.feed(bytes(init[pos:]))
         for message in messages:
             log_media_transport(message)
     return cipher
@@ -936,8 +936,9 @@ def _read_until_enc1103(
 def _drain_through_cipher(
     sock: socket.socket, cipher: StreamCipher, *, timeout: float,
 ) -> None:
-    """Read whatever's queued on the socket and feed it through `decrypt_stream`
-    so the cipher's receive counter stays aligned with the server."""
+    """Read whatever's queued on the socket and feed it through the cipher
+    so its receive counter and CBC chain stay aligned with the server. A
+    partial trailing frame stays buffered in the cipher for the next read."""
     sock.settimeout(timeout)
     pre = bytearray()
     try:
@@ -950,7 +951,7 @@ def _drain_through_cipher(
         pass
     sock.settimeout(15)
     if pre:
-        messages, _ = cipher.decrypt_stream(bytes(pre))
+        messages = cipher.feed(bytes(pre))
         for message in messages:
             log_media_transport(message)
 
@@ -970,22 +971,30 @@ def _read_video_answer(
     they'd be silently discarded — the cipher's stream state is consumed.
     """
     sock.settimeout(5.0)
-    answer = bytearray()
+    msgs: list[bytes] = []
+    received = 0
+    have_canvas = False
     try:
         while True:
             chunk = sock.recv(65536)
             if not chunk:
                 break
-            answer += chunk
-            if len(answer) > 100:
+            received += len(chunk)
+            new_msgs = cipher.feed(chunk)
+            msgs += new_msgs
+            have_canvas = have_canvas or any(
+                all(extract_canvas_dims(m)[:2]) for m in new_msgs)
+            # Stop once the answer's canvas is in, or (as before) once more
+            # than a small message has arrived, but never while a frame is
+            # split across reads; a split tail stays buffered in the cipher.
+            if (have_canvas or received > 100) and not cipher.rx_pending:
                 break
     except socket.timeout:
         pass
     sock.settimeout(15)
 
-    if not answer:
+    if not msgs:
         return 0, 0, 0
-    msgs, _ = cipher.decrypt_stream(bytes(answer))
     canvas_seen: tuple[int, int, int] = (0, 0, 0)
     for msg in msgs:
         log_media_transport(msg)

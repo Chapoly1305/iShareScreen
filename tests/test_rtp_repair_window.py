@@ -175,6 +175,7 @@ def test_sequence_gap_wakes_nack_without_immediate_decoder_failure():
     session._max_seq = {0x1000: 10}
     session._roc = {0x1000: 0}
     session._nack_pending = __import__("collections").defaultdict(set)
+    session._seq_gaps = __import__("collections").defaultdict(dict)
     session._received_pkts = 0
     session._lost_pkts = 0
     session._lost_pkts_per_tile = [0]
@@ -194,6 +195,7 @@ def _nack_session() -> Session:
     session._max_seq = {0x1000: 10}
     session._roc = {0x1000: 0}
     session._nack_pending = __import__("collections").defaultdict(set)
+    session._seq_gaps = __import__("collections").defaultdict(dict)
     session._received_pkts = 0
     session._lost_pkts = 0
     session._lost_pkts_per_tile = [0]
@@ -272,3 +274,60 @@ def test_late_tail_of_dropped_au_is_logged_once_plus_marker(caplog):
     assert "seq=11 marker=False" in late[0]
     assert "seq=13 marker=True" in late[1] and "late packets so far 3" in late[1]
     assert key not in session._pending_groups     # still discarded
+
+
+def test_reordered_packet_is_taken_back_out_of_loss_counters():
+    session = _nack_session()
+    session._track_seq(0x1000, 13)              # 11 and 12 skipped
+    assert session._lost_pkts == 2 and session._lost_pkts_per_tile == [2]
+    session._track_seq(0x1000, 11)              # late, not lost
+    assert session._lost_pkts == 1 and session._lost_pkts_per_tile == [1]
+    assert 11 not in session._nack_pending[0x1000]
+    session._track_seq(0x1000, 11)              # duplicate late copy
+    assert session._lost_pkts == 1
+
+
+def test_au_still_arriving_after_ttl_is_not_dropped():
+    from isharescreen.proxy import session as session_mod
+    session = _hevc_tile_session()
+    key = (0x1000, 100)
+    session._queue_video_group_packet(*key, 10, False, b"a")
+    # The first packet is older than the TTL, but packets are still flowing.
+    session._group_arrival[key] -= session_mod._PENDING_GROUP_TTL_S + 0.01
+    session._queue_video_group_packet(*key, 11, False, b"b")
+    session._evict_stale_groups()
+    assert key in session._pending_groups
+
+
+def test_au_older_than_max_age_is_dropped_even_if_active():
+    from isharescreen.proxy import session as session_mod
+    session = _hevc_tile_session()
+    key = (0x1000, 100)
+    session._queue_video_group_packet(*key, 10, False, b"a")
+    session._group_arrival[key] -= session_mod._PENDING_GROUP_MAX_AGE_S + 0.01
+    session._evict_stale_groups()
+    assert key not in session._pending_groups
+
+
+def test_idle_avc_group_is_dropped_after_ttl():
+    from isharescreen.proxy import session as session_mod
+    session = _group_session()
+    key = (0x2000, 100)
+    session._queue_video_group_packet(*key, 10, False, b"a")
+    session._evict_stale_groups()
+    assert key in session._pending_groups
+    session._pending_groups[key].last_rx -= session_mod._PENDING_GROUP_TTL_S + 0.01
+    session._evict_stale_groups()
+    assert key not in session._pending_groups
+
+
+
+def test_stale_gap_from_previous_wrap_does_not_cancel_real_loss():
+    session = _nack_session()
+    session._max_seq = {0x1000: 4}
+    session._track_seq(0x1000, 6)               # 5 skipped and counted lost
+    assert session._lost_pkts == 1
+    for step in range(1, 0x10000 + 5):          # once around: 5 arrives in order
+        session._track_seq(0x1000, (6 + step) & 0xFFFF)
+    session._track_seq(0x1000, 5)               # late duplicate of the in-order 5
+    assert session._lost_pkts == 1

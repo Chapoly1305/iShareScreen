@@ -161,3 +161,61 @@ assert.deepEqual(wheel.sent.at(-1), {type: 'scroll', x: 100, y: 200, dx: 10, dy:
 """
     result = subprocess.run([node, "-"], input=script, text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
+
+
+def _plain_events(wire):
+    return [buttons for _kind, buttons, _x, _y in struct.iter_unpack(">BBHH", wire)]
+
+
+@pytest.mark.parametrize("controller_type", [InputController, AsyncInputController])
+def test_scroll_keeps_held_buttons_pressed(controller_type):
+    chunks = []
+    controller = controller_type(
+        SimpleNamespace(sendall=chunks.append), None,
+        server_width=1920, server_height=1080,
+    )
+    try:
+        controller.pointer_event(0x01, 10, 10)          # left button down (drag)
+        controller.scroll_event(10, 10, 0, 2)
+    finally:
+        controller.close()
+    assert _plain_events(b"".join(chunks)) == [0x01, 0x11, 0x01, 0x11, 0x01]
+
+
+@pytest.mark.parametrize("controller_type", [InputController, AsyncInputController])
+def test_scroll_ticks_are_clamped(controller_type):
+    from isharescreen.proxy.input import MAX_SCROLL_TICKS
+    chunks = []
+    controller = controller_type(
+        SimpleNamespace(sendall=chunks.append), None,
+        server_width=1920, server_height=1080,
+    )
+    try:
+        controller.scroll_event(10, 10, 0, 10**9)
+    finally:
+        controller.close()
+    assert len(_plain_events(b"".join(chunks))) == 2 * MAX_SCROLL_TICKS
+
+
+def test_async_scroll_commands_merge_instead_of_filling_the_queue():
+    import threading as _threading
+    gate = _threading.Event()
+    chunks = []
+
+    class _SlowSock:
+        def sendall(self, data):
+            gate.wait(2)
+            chunks.append(data)
+
+        def shutdown(self, _how):
+            pass
+
+    controller = AsyncInputController(_SlowSock(), None, server_width=100, server_height=100)
+    try:
+        for _ in range(500):                 # 500 wheel callbacks x 50 ticks
+            controller.scroll_event(1, 1, 0, 50)
+        assert controller.queue_high_water < 200
+        assert not controller._writer_closed
+    finally:
+        gate.set()
+        controller.close()

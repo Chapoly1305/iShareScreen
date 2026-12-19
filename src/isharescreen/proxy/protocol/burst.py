@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from ..media.bitstream import BitReader, remove_emulation_prevention
-from ..media.nalu import IDR_RANGE, NAL_PPS, NAL_SPS, NAL_VPS, reassemble_group
+from ..media.nalu import IDR_RANGE, NAL_PPS, NAL_SPS, NAL_VPS, reassemble_group, sort_by_rtp_seq
 from ..media.avc_nalu import (
     APPLE_CONFIG_MARKER, NAL_SLICE_IDR, parse_avc_config, reassemble_h264)
 from .srtp import SRTPDecryptor
@@ -170,13 +170,7 @@ def gather_initial_burst(
                 completed.add(key)
                 continue
 
-            # Sort by seq with wraparound awareness.
-            seqs = [s for s, _, _ in grp]
-            if seqs and max(seqs) - min(seqs) > 0x8000:
-                base = min(seqs)
-                packets = sorted(grp, key=lambda x: (x[0] - base) & 0xFFFF)
-            else:
-                packets = sorted(grp, key=lambda x: x[0])
+            packets = sort_by_rtp_seq(grp)
 
             for _s, _t, _p in packets:
                 if _p:
@@ -334,12 +328,7 @@ class BurstReadiness:
             self.marked.add((ssrc, ts))
         if (ssrc, ts) not in self.marked:
             return False
-        sequences = sorted(group)
-        if len(sequences) > 1:
-            gaps = [((sequences[(i+1) % len(sequences)]-n) & 0xffff, i)
-                    for i, n in enumerate(sequences)]
-            _, gap = max(gaps)
-            sequences = sequences[gap+1:] + sequences[:gap+1]
+        sequences = sort_by_rtp_seq(group, seq=int)
         if (not group[sequences[-1]][0]
                 or any(((b-a) & 0xffff) != 1 for a, b in zip(sequences, sequences[1:]))):
             return False

@@ -79,6 +79,57 @@ GLFW_KEY_TO_X11: dict[int, int] = {
 OPTION_TYPES_TEXT = sys.platform == "darwin"
 
 
+# Punctuation keys. GLFW key codes name US-layout positions, and for these
+# keys the code equals the key's unshifted US ASCII character.
+_GLFW_PUNCTUATION_KEYS = frozenset((
+    glfw.KEY_APOSTROPHE, glfw.KEY_COMMA, glfw.KEY_MINUS, glfw.KEY_PERIOD,
+    glfw.KEY_SLASH, glfw.KEY_SEMICOLON, glfw.KEY_EQUAL, glfw.KEY_LEFT_BRACKET,
+    glfw.KEY_BACKSLASH, glfw.KEY_RIGHT_BRACKET, glfw.KEY_GRAVE_ACCENT,
+))
+
+
+def _char_keysym(ch: str) -> int:
+    cp = ord(ch)
+    return cp if cp <= 0xFF else 0x01000000 | cp
+
+
+def modifier_chord_keysym(key: int, scancode: int, mods: int, key_name=None) -> int:
+    """Keysym for a printable key pressed with Ctrl, Cmd or Alt held, else 0.
+
+    GLFW sends no char event for these chords (Cmd on macOS, Ctrl/Alt on
+    X11), so the key callback must supply the character itself; without it
+    the host sees only the modifier. Letters and digits use their key
+    position. Punctuation uses the layout's character from
+    `glfw.get_key_name` when available (Cmd+, on any layout), falling back
+    to the US character. Returns 0 when Option alone is held on macOS,
+    where Option types text and the char callback sends it.
+    """
+    held = mods & (glfw.MOD_CONTROL | glfw.MOD_SUPER | glfw.MOD_ALT)
+    if not held or (held == glfw.MOD_ALT and OPTION_TYPES_TEXT):
+        return 0
+    if glfw.KEY_A <= key <= glfw.KEY_Z:
+        return ord("a") + (key - glfw.KEY_A)
+    if glfw.KEY_0 <= key <= glfw.KEY_9:
+        return ord("0") + (key - glfw.KEY_0)
+    if key == glfw.KEY_SPACE:
+        return ord(" ")
+    if key in _GLFW_PUNCTUATION_KEYS:
+        if sys.platform == "win32" and held == glfw.MOD_CONTROL | glfw.MOD_ALT:
+            # Windows reports AltGr as Ctrl+Alt and still delivers the AltGr
+            # character through the char callback; sending the key too
+            # would type two characters.
+            return 0
+        lookup = glfw.get_key_name if key_name is None else key_name
+        try:
+            name = lookup(key, scancode)
+        except Exception:
+            name = None
+        if name and len(name) == 1:
+            return _char_keysym(name)
+        return key
+    return 0
+
+
 def glfw_button_to_rfb_bit(glfw_button: int) -> int:
     """Translate a glfw mouse-button code to Apple's RFB pointer-mask
     bit. Returns 0 for unsupported buttons (extras 4 + 5)."""
@@ -91,5 +142,5 @@ def glfw_button_to_rfb_bit(glfw_button: int) -> int:
     return 0
 
 
-__all__ = ["GLFW_KEY_TO_X11", "OPTION_TYPES_TEXT", "glfw_button_to_rfb_bit",
+__all__ = ["GLFW_KEY_TO_X11", "OPTION_TYPES_TEXT", "glfw_button_to_rfb_bit", "modifier_chord_keysym",
            "option_keysyms"]

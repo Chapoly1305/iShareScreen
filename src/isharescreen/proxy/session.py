@@ -47,7 +47,7 @@ from .input import AsyncInputController, InputController
 from .media.aac_eld import AacEldDecoder, make_aac_eld_decoder
 from .media.hevc import HevcDecoder
 from .media.avc import AvcDecoder
-from .media.nalu import first_donl, reassemble_group
+from .media.nalu import first_donl, reassemble_group, sort_by_rtp_seq
 from .media.bitstream import remove_emulation_prevention
 from .media.hevc_rps import IRAP_RANGE, parse_slice_header_for_rps
 from .media.avc_nalu import (
@@ -59,6 +59,7 @@ from .. import __version__ as _iss_version
 from .control import ControlServer
 from .rate_control import RCTL_INTERVAL_S, RateControl
 from .protocol.burst import BurstStarved, InitialBurst, gather_initial_burst
+from .protocol.enc1103 import StreamDesync
 from .protocol.negotiation import (
     AdvertiseDims,
     NegotiationResult,
@@ -169,10 +170,16 @@ _SSRC_ADOPT_COOLDOWN_S = 1.5
 # group, eliminating the historical ping-pong concern.
 _SSRC_ADOPT_STALL_S = 2.0
 
-# How long an incomplete RTP group can live in `pending_groups` before we
-# evict it as a permanent hole (the marker never arrived). Avoids the
-# pending-groups dict growing unbounded on lossy links.
+# How long an incomplete RTP group may go without receiving a packet before
+# we evict it as a permanent hole (the marker never arrived). Measured from
+# the group's LAST packet, not its first: a large IDR can take longer than
+# this to arrive on a slow or tunnelled link and must not be dropped while
+# its packets are still flowing.
 _PENDING_GROUP_TTL_S = 0.2
+# Absolute age bound for any pending group, complete or not, so the pending
+# dict stays bounded even if a group keeps trickling in or the decode cursor
+# never releases it.
+_PENDING_GROUP_MAX_AGE_S = 1.0
 
 # AVC only: once a later packet exposes an RTP sequence gap, retain that access
 # unit (and later units behind it) briefly while an immediate NACK asks Apple
@@ -202,6 +209,9 @@ _HEVC_TAIL_QUIET_S = 0.15
 # Longest forward sequence gap that is NACKed and counted as loss; larger
 # jumps are a stream discontinuity.
 _NACK_MAX_GAP = 256
+# Skipped sequence numbers remembered per SSRC so a late (reordered) packet
+# can be taken back out of the loss counters. Older gaps count as lost.
+_SEQ_GAP_MEMORY = 2048
 
 # How long a completed (marker-flushed) (SSRC, ts) key stays in the dedup
 # set so we drop late retransmits of already-processed packets without
@@ -747,6 +757,8 @@ class Session:
         self._max_seq: dict[int, int] = {}
         self._roc: dict[int, int] = {}
         self._nack_pending: dict[int, set[int]] = defaultdict(set)
+        # ssrc -> {skipped seq: tile index when it was counted as lost}.
+        self._seq_gaps: dict[int, dict[int, Optional[int]]] = defaultdict(dict)
 
     def request_fir(self, tile_idx: Optional[int] = None) -> None:
         """Externally trigger an FIR (forces a fresh IDR). Without args,
@@ -2435,21 +2447,7 @@ class Session:
     @staticmethod
     def _sorted_group_packets(grp: list[_PktTuple]) -> list[_PktTuple]:
         """Sequence-order one timestamp group, including 65535→0 wrap."""
-        packets = sorted(grp, key=lambda x: x[0])
-        if len(packets) < 2 or packets[-1][0] - packets[0][0] <= 0x8000:
-            return packets
-
-        # Start immediately after the largest circular gap. This remains
-        # correct when several packets precede wrap (e.g. 65534,65535,0,1);
-        # choosing either min or max as the anchor misorders one of those
-        # perfectly ordinary cases.
-        gaps = [
-            ((packets[(i + 1) % len(packets)][0] - packet[0]) & 0xFFFF, i)
-            for i, packet in enumerate(packets)
-        ]
-        _, gap_idx = max(gaps)
-        start = (gap_idx + 1) % len(packets)
-        return packets[start:] + packets[:start]
+        return sort_by_rtp_seq(grp)
 
     def _group_complete(self, key: tuple[int, int], grp: list[_PktTuple]) -> bool:
         """True when marker boundaries and the AU's sequence range are intact."""
@@ -2542,8 +2540,8 @@ class Session:
             # Initial-burst groups also enter this path.
             grp = self._pending_groups[key] = _PacketGroup(grp)
         grp.add_packet(seq, marker, payload)
+        grp.last_rx = time.monotonic()
         if not grp.has_marker:
-            grp.last_rx = time.monotonic()
             return
         if self._video_codec != "avc":
             now = time.monotonic()
@@ -3063,14 +3061,23 @@ class Session:
             if key in self._group_repair_deadline:
                 continue
             grp = self._pending_groups.get(key)
-            tail_lost = (hevc and grp is not None and not any(p[1] for p in grp)
-                         and now - getattr(grp, "last_rx", now) > _HEVC_TAIL_QUIET_S)
-            if now - started > _PENDING_GROUP_TTL_S or tail_lost:
-                ssrc = self._drop_incomplete_group(
-                    key, reason="RTP marker timeout", now=now,
-                )
-                if ssrc is not None:
-                    unblocked_ssrcs.add(ssrc)
+            age = now - started
+            if age <= _PENDING_GROUP_MAX_AGE_S:
+                idle = now - getattr(grp, "last_rx", started)
+                tail_lost = (hevc and grp is not None and not any(p[1] for p in grp)
+                             and idle > _HEVC_TAIL_QUIET_S)
+                if idle <= _PENDING_GROUP_TTL_S and not tail_lost:
+                    continue
+                # Only now pay for the completeness check (this runs every
+                # few ms): a complete HEVC AU is held by the decode cursor,
+                # not by missing packets, so it is not timed out here.
+                if hevc and grp is not None and self._group_complete(key, grp):
+                    continue
+            ssrc = self._drop_incomplete_group(
+                key, reason="RTP marker timeout", now=now,
+            )
+            if ssrc is not None:
+                unblocked_ssrcs.add(ssrc)
         if self._video_codec != "avc":
             self._flush_hevc_ready_groups()
         else:
@@ -3111,7 +3118,8 @@ class Session:
         # Packet-loss accounting (cumulative since session start).
         # `_received_pkts` is incremented unconditionally; `_lost_pkts`
         # is incremented when we observe a forward gap in the SSRC's
-        # sequence numbers.
+        # sequence numbers, and decremented again if a skipped packet
+        # arrives late (reordering, not loss).
         self._received_pkts += 1
         self._last_video_pkt_t = time.monotonic()
         if prev is None:
@@ -3126,6 +3134,16 @@ class Session:
             # cancel that request; the group repair path will decide whether
             # the access unit is now complete.
             self._nack_pending[ssrc].discard(seq)
+            gaps = self._seq_gaps[ssrc]
+            if seq in gaps:
+                # Counted as lost when it was skipped; it was only reordered.
+                # Taking it back keeps loss stats honest and stops plain
+                # reordering from looking like recent loss to _check_stall.
+                tile = gaps.pop(seq)
+                self._lost_pkts = max(0, self._lost_pkts - 1)
+                per_tile = self._lost_pkts_per_tile
+                if tile is not None and tile < len(per_tile) and per_tile[tile] > 0:
+                    per_tile[tile] -= 1
             return
         # Forward jump → record any skipped seqs as NACK candidates.
         # Do not mark the decoder broken yet: this is usually ordinary UDP
@@ -3135,14 +3153,22 @@ class Session:
         # Only `_drop_incomplete_group` escalates after that window expires.
         tile_idx = self._ssrc_to_tile.get(ssrc)
         had_loss = False
+        gaps = self._seq_gaps[ssrc]
+        # This seq arrived in order: any entry for it is from a previous trip
+        # around the 16-bit space and must not cancel a later real loss.
+        gaps.pop(seq, None)
         # A jump past _NACK_MAX_GAP is a discontinuity (e.g. sender restart).
         for missed in range(1, diff if diff <= _NACK_MAX_GAP + 1 else 1):
             lost = (prev + missed) & 0xFFFF
             self._nack_pending[ssrc].add(lost)
+            gaps.pop(lost, None)  # re-insert so oldest-first trimming stays right
+            gaps[lost] = tile_idx
             self._lost_pkts += 1
             had_loss = True
             if tile_idx is not None and tile_idx < len(self._lost_pkts_per_tile):
                 self._lost_pkts_per_tile[tile_idx] += 1
+        while len(gaps) > _SEQ_GAP_MEMORY:
+            del gaps[next(iter(gaps))]  # oldest gap: now final loss
         if had_loss:
             wake = getattr(self, "_tx_wakeup", None)
             if wake is not None:
@@ -3397,7 +3423,6 @@ class Session:
         sock = self._negotiation.sock
         cipher = self._negotiation.cipher
         sock.settimeout(_TCP_RECV_TIMEOUT_S)
-        buf = bytearray()
 
         # Replay any msgs the negotiation phase decrypted but couldn't
         # dispatch (typically the daemon's initial cursor pixmap that
@@ -3407,30 +3432,52 @@ class Session:
         for msg in self._negotiation.leftover_msgs:
             log.debug("dispatching leftover negotiation msg type=0x%02x len=%d",
                       msg[0] if msg else 0, len(msg))
-            self._handle_tcp_msg(msg)
+            self._dispatch_tcp_msg(msg)
         self._negotiation.leftover_msgs.clear()
 
-        while not self._stop_evt.is_set():
-            try:
-                chunk = sock.recv(65536)
-            except socket.timeout:
-                continue
-            except (OSError, ConnectionError):
-                log.info("TCP control read failed; marking session dead")
+        dead = True
+        try:
+            while not self._stop_evt.is_set():
+                try:
+                    chunk = sock.recv(65536)
+                except socket.timeout:
+                    continue
+                except (OSError, ConnectionError):
+                    log.info("TCP control read failed; marking session dead")
+                    return
+                if not chunk:
+                    log.info("TCP control closed by peer; marking session dead")
+                    return
+                # Any received bytes keep an in-flight clipboard send alive,
+                # even while one large continuation record is still arriving.
+                self._clipboard_reassembler.touch()
+                # The cipher keeps any partial frame, including one left over
+                # from the negotiation reads, until the rest arrives.
+                try:
+                    msgs = cipher.feed(chunk)
+                except StreamDesync as exc:
+                    for msg in exc.messages:
+                        self._dispatch_tcp_msg(msg)
+                    log.error("TCP control stream lost sync (%s); marking session dead", exc)
+                    return
+                for msg in msgs:
+                    self._dispatch_tcp_msg(msg)
+            dead = False  # clean exit: the session is stopping
+        except Exception:
+            log.exception("TCP control receive loop failed; marking session dead")
+        finally:
+            if dead:
                 self._connected = False
                 self._fresh_evt.set()  # wake any waiter so they see is_connected=False
-                return
-            if not chunk:
-                log.info("TCP control closed by peer; marking session dead")
-                self._connected = False
-                self._fresh_evt.set()
-                return
-            buf += chunk
-            msgs, consumed = cipher.decrypt_stream(bytes(buf))
-            for msg in msgs:
-                self._handle_tcp_msg(msg)
-            if consumed:
-                del buf[:consumed]
+
+    def _dispatch_tcp_msg(self, msg: bytes) -> None:
+        """Handle one control message; a bad message must not stop the
+        receive loop, which also carries cursor, resize and TCP-close."""
+        try:
+            self._handle_tcp_msg(msg)
+        except Exception:
+            log.warning("failed to handle control message type=0x%02x len=%d",
+                        msg[0] if msg else 0, len(msg), exc_info=True)
 
     def _handle_tcp_msg(self, msg: bytes) -> None:
         if not msg:

@@ -25,7 +25,7 @@ from ...proxy.protocol.negotiation import AdvertiseDims
 from ...proxy.session import Session, SessionConfig
 from .audio_sink import make_audio_sink
 from .gpu import Renderer
-from .keymap import GLFW_KEY_TO_X11, OPTION_TYPES_TEXT, glfw_button_to_rfb_bit
+from .keymap import GLFW_KEY_TO_X11, glfw_button_to_rfb_bit, modifier_chord_keysym
 
 
 # X11 keysyms for the Cmd-equivalent (Super_L / Super_R). When Ctrl→Cmd
@@ -723,7 +723,7 @@ def _run_viewer(
     if ctrl_as_cmd:
         log.info("input: Ctrl→Cmd remap on (set ISS_CTRL_AS_CMD=0 to disable)")
 
-    def on_key(_w, key, _scancode, action, mods):
+    def on_key(_w, key, scancode, action, mods):
         if action not in (glfw.PRESS, glfw.RELEASE, glfw.REPEAT):
             return
         # Force-IDR (formerly local F12) now lives in the TUI's session
@@ -746,22 +746,10 @@ def _run_viewer(
             # Printable key. Normally `on_char` handles these so the
             # user's keyboard layout (Dvorak / AZERTY / Shift) is
             # respected. But `on_char` does NOT fire when a modifier
-            # is held (e.g. Ctrl+C, Cmd+V), so we'd drop the letter
-            # and only forward the modifier press — host sees Ctrl
-            # held + Ctrl release, no C in between. Catch the
-            # modifier-held case here and synthesize a keysym for the
-            # raw ASCII letter / digit. X11 keysyms for A–Z and 0–9
-            # are just their ASCII codepoints.
-            held = mods & (glfw.MOD_CONTROL | glfw.MOD_SUPER | glfw.MOD_ALT)
-            if held == glfw.MOD_ALT and OPTION_TYPES_TEXT:
-                return  # Option + key types a character; on_char sends it
-            if held and glfw.KEY_A <= key <= glfw.KEY_Z:
-                keysym = ord("a") + (key - glfw.KEY_A)
-            elif held and glfw.KEY_0 <= key <= glfw.KEY_9:
-                keysym = ord("0") + (key - glfw.KEY_0)
-            elif held and key == glfw.KEY_SPACE:
-                keysym = ord(" ")
-            else:
+            # is held (e.g. Ctrl+C, Cmd+V, Cmd+,), so the key callback
+            # supplies the character for modifier chords.
+            keysym = modifier_chord_keysym(key, scancode, mods)
+            if not keysym:
                 return
         session.input.key_event(action != glfw.RELEASE, keysym)
 
@@ -895,7 +883,7 @@ def _run_viewer(
         def on_enter2(_w, entered):
             st.in_win["v"] = bool(entered)
 
-        def on_key2(_w, key, _sc, action, mods):
+        def on_key2(_w, key, scancode, action, mods):
             if action not in (glfw.PRESS, glfw.RELEASE, glfw.REPEAT):
                 return
             if ctrl_as_cmd:
@@ -907,16 +895,8 @@ def _run_viewer(
                     return
             keysym = GLFW_KEY_TO_X11.get(key, 0)
             if keysym == 0:
-                held = mods & (glfw.MOD_CONTROL | glfw.MOD_SUPER | glfw.MOD_ALT)
-                if held == glfw.MOD_ALT and OPTION_TYPES_TEXT:
-                    return
-                if held and glfw.KEY_A <= key <= glfw.KEY_Z:
-                    keysym = ord("a") + (key - glfw.KEY_A)
-                elif held and glfw.KEY_0 <= key <= glfw.KEY_9:
-                    keysym = ord("0") + (key - glfw.KEY_0)
-                elif held and key == glfw.KEY_SPACE:
-                    keysym = ord(" ")
-                else:
+                keysym = modifier_chord_keysym(key, scancode, mods)
+                if not keysym:
                     return
             session.input.key_event(action != glfw.RELEASE, keysym)
 
